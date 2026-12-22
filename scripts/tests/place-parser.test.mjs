@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseGoogleMapsUrl, safeUrl } from '../../season4/js/core/dom.js';
+
+test('parseGoogleMapsUrl parses full URLs, !3d!4d, @lat,lng, short links, and raw coords', () => {
+  const r1 = parseGoogleMapsUrl('https://www.google.com/maps/place/Kingkong+Mart/@10.1296,103.9819,17z/data=!3m1!4b1!4m6!3d10.129612!4d103.981945');
+  assert.equal(r1.ok, true);
+  assert.equal(r1.lat, 10.129612);
+  assert.equal(r1.lng, 103.981945);
+  assert.equal(r1.inPhuQuoc, true);
+  assert.equal(r1.inferredName, 'Kingkong Mart');
+
+  const r2 = parseGoogleMapsUrl('https://www.google.com/maps/search/?api=1&query=10.0290,104.0063');
+  assert.equal(r2.ok, true);
+  assert.equal(r2.lat, 10.029);
+  assert.equal(r2.lng, 104.0063);
+
+  const r3 = parseGoogleMapsUrl('껌디디 맛집\nhttps://maps.app.goo.gl/abcDEF123');
+  assert.equal(r3.ok, true);
+  assert.equal(r3.kind, 'short_url');
+  assert.equal(r3.url, 'https://maps.app.goo.gl/abcDEF123');
+  assert.equal(r3.inferredName, '껌디디 맛집');
+
+  const r4 = parseGoogleMapsUrl('10.1295, 103.9817');
+  assert.equal(r4.ok, true);
+  assert.equal(r4.kind, 'coords');
+  assert.equal(r4.inPhuQuoc, true);
+});
+
+test('parseGoogleMapsUrl and safeUrl reject dangerous schemes and non-Google domains', () => {
+  assert.equal(parseGoogleMapsUrl('javascript:alert(1)').ok, false);
+  assert.equal(parseGoogleMapsUrl('http://maps.google.com/?q=10,104').ok, false);
+  assert.equal(parseGoogleMapsUrl('https://evil.example.com/maps/@10,104').ok, false);
+  assert.equal(safeUrl('javascript:alert(1)'), '#');
+  assert.equal(safeUrl('http://qr.kakao.com/talk/abc'), '#');
+  assert.equal(safeUrl('https://qr.kakao.com/talk/abc'), 'https://qr.kakao.com/talk/abc');
+});

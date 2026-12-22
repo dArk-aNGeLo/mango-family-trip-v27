@@ -1,0 +1,94 @@
+/**
+ * Phase 1 static JSON notice & shared addedPlaces adapter.
+ * Uses AbortController 4-second timeout and canonical URL (no ?t= cache busting bloat).
+ */
+
+import { DEFAULT_NOTICE_FALLBACK } from '../data/public-shell.js';
+import { parseGoogleMapsUrl } from '../core/dom.js';
+
+export const ALLOWED_NOTICE_PRIORITIES = new Set(['normal', 'info', 'urgent']);
+
+export function sanitizeNoticeFeed(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_NOTICE_FALLBACK, notices: [], addedPlaces: [] };
+  }
+
+  const notices = [];
+  if (Array.isArray(raw.notices)) {
+    for (const item of raw.notices.slice(0, 30)) {
+      if (!item || typeof item !== 'object') continue;
+      const id = String(item.id || '').trim();
+      const title = String(item.title || '').trim().slice(0, 80);
+      const body = String(item.body || '').trim().slice(0, 500);
+      if (!/^notice-\d{8}-\d{2,4}$/.test(id) || !title || !body) continue;
+      const priority = ALLOWED_NOTICE_PRIORITIES.has(item.priority) ? item.priority : 'normal';
+      notices.push({
+        id,
+        title,
+        body,
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || '')) ? String(item.date) : '',
+        priority,
+        active: item.active === true
+      });
+    }
+  }
+
+  const addedPlaces = [];
+  if (Array.isArray(raw.addedPlaces)) {
+    for (const p of raw.addedPlaces.slice(0, 50)) {
+      if (!p || typeof p !== 'object') continue;
+      const id = String(p.id || '').trim().slice(0, 64);
+      const name = String(p.name || '').trim().slice(0, 80);
+      if (!id || !name || id === '__proto__' || id === 'constructor') continue;
+      const parsed = parseGoogleMapsUrl(p.mapUrl || '');
+      if (!parsed.ok) continue;
+      addedPlaces.push({
+        id,
+        name,
+        cat: String(p.cat || '기타').slice(0, 20),
+        region: String(p.region || '기타').slice(0, 20),
+        day: String(p.day ?? '0').slice(0, 2),
+        hours: String(p.hours || '').slice(0, 80),
+        familyFit: String(p.familyFit || '').slice(0, 200),
+        tip: String(p.tip || '').slice(0, 200),
+        mapUrl: parsed.url,
+        lat: Number.isFinite(Number(p.lat)) ? Number(p.lat) : parsed.lat,
+        lng: Number.isFinite(Number(p.lng)) ? Number(p.lng) : parsed.lng,
+        x: Number.isFinite(Number(p.x)) ? Number(p.x) : 50,
+        y: Number.isFinite(Number(p.y)) ? Number(p.y) : 50,
+        isSharedAdded: true
+      });
+    }
+  }
+
+  return {
+    version: String(raw.version || 'v27').slice(0, 20),
+    updatedAt: String(raw.updatedAt || '').slice(0, 32),
+    notices,
+    addedPlaces
+  };
+}
+
+export function createStaticJsonNoticeAdapter(url = './data.json', timeoutMs = 4000) {
+  return {
+    async fetchFeed() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal,
+          credentials: 'same-origin'
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        return sanitizeNoticeFeed(json);
+      } catch {
+        return { ...DEFAULT_NOTICE_FALLBACK, notices: [], addedPlaces: [], offline: true };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  };
+}

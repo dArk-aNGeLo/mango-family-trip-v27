@@ -1,0 +1,18 @@
+{
+  "name": "mango-family-trip-season4",
+  "version": "27.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:css": "tailwindcss -c tailwind.config.js -i season4/styles/input.css -o season4/styles/app.css --minify",
+    "test:unit": "node --test scripts/tests/*.test.mjs",
+    "test:e2e": "node scripts/tests/e2e.mobile.spec.mjs",
+    "verify": "node scripts/verify.mjs",
+    "dev": "node scripts/dev-server.mjs"
+  },
+  "devDependencies": {
+    "leaflet": "1.9.4",
+    "playwright-core": "^1.51.1",
+    "tailwindcss": "3.4.17"
+  }
+}

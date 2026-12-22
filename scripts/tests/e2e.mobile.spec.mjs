@@ -1,0 +1,430 @@
+/**
+ * Layer 5 Mobile E2E Verification Suite (Playwright Chromium — 412x915 & 390x844).
+ * Zero secrets: intercepts ./data/family.enc.json & ./data/vault.enc.json or uses
+ * local test dev passphrases strictly via env (default MangoFam74 / VaultKey89).
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+import { createStaticServer } from '../dev-server.mjs';
+import { encryptJson, AAD_FAMILY, AAD_VAULT } from '../../season4/js/core/crypto.js';
+
+const ARTIFACT_SHOT_DIR = process.env.SHOT_DIR || '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/db7a624b-02f4-43c3-a9fd-dac0af2a75be/screenshots';
+const HAS_REAL_PWS = Boolean(process.env.E2E_FAMILY_PW && process.env.E2E_VAULT_PW);
+const USE_FIXTURE = process.env.E2E_USE_FIXTURE === '1' || !HAS_REAL_PWS;
+const FAMILY_PW = HAS_REAL_PWS ? process.env.E2E_FAMILY_PW : 'CiFamPass74';
+const VAULT_PW = HAS_REAL_PWS ? process.env.E2E_VAULT_PW : 'CiVaultKey89';
+
+async function buildCiFixtures() {
+  const family = {
+    version: 'v27',
+    tripMeta: { title: '망고패밀리 시즌4', dates: '2027.02.14(일) ~ 02.20(토)', duration: '5박 7일', membersSummary: '10인', visaNote: '무비자' },
+    flights: [
+      { team: 'busan', badge: '부산팀 (6명 · 이스타항공)', members: '어른4·청소년2', outbound: { code: '출국 ZE981', text: '2/14 19:35 김해' }, inbound: { code: '귀국 ZE982', text: '2/20 00:30 푸꾸옥' }, note: 'HDBNPH', copyCode: 'HDBNPH', copyLabel: '예약번호', priceKey: 'busan_flight', priceStatus: '결제 완료' },
+      { team: 'seoul', badge: '서울팀 (4명 · 제주항공)', members: '어른2·어린이2', outbound: { code: '출국 7C2315', text: '2/14 18:00 인천' }, inbound: { code: '귀국 7C2316', text: '2/19 23:15 푸꾸옥' }, note: '2/19 20:30 공항 출발', copyCode: '', copyLabel: '', priceKey: 'seoul_flight', priceStatus: '결제 완료' }
+    ],
+    dayMaps: Object.fromEntries([1,2,3,4,5,6].map(d => [String(d), { img: `./assets/map_day${d}.jpg`, label: `Day ${d} · 2/${13+d}`, theme: `일정 ${d}`, stay: '테스트 숙소' }])),
+    places: {
+      com_di_di: { id: 'com_di_di', name: '껌디디 (phu quoc Cơm Đi Đi)', region: '소나시', cat: '식당', hours: '08:00~22:00', rating: 4.8, reviews: 514, lat: 10.1295, lng: 103.9817, x: 53, y: 42, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Com+Di+Di', menus: [{ id: 'm_cdd1', name: '랍스터 쌀국수', vnd: 160000 }] },
+      banh_xeo_cuoi2: { id: 'banh_xeo_cuoi2', name: '반쎄오 꾸어이2', region: '남부', cat: '식당', hours: '10:00~22:00', lat: 10.032, lng: 104.02, x: 55, y: 76, mapUrl: 'https://www.google.com/maps/search/?api=1&query=Banh+Xeo+Cuoi+2', menus: [{ id: 'm_bx1', name: '반쎄오', vnd: 120000 }] },
+      ara_hotel: { id: 'ara_hotel', name: '소나시 아라 호텔', region: '소나시', cat: '숙소', hours: '24시간', lat: 10.128, lng: 103.981, x: 52, y: 40, vietName: 'Phu Quoc Ara Hotel', vietAddress: 'Sonasea, Phu Quoc' }
+    },
+    defaultPlan: { '1': ['ara_hotel'], '2': ['ara_hotel', 'com_di_di'], '3': ['ara_hotel'], '4': ['ara_hotel'], '5': ['ara_hotel'], '6': ['ara_hotel'] },
+    accomData: [{ id: 'ara', badge: '#1', name: '소나시 아라 호텔', sub: '소나시', platform: '트립온', code: 'ARA-CI', room: '5실', time: '14:00', priceStatus: '결제 완료', priceKey: 'ara', vietName: 'Phu Quoc Ara Hotel', vietAddress: 'Sonasea, Phu Quoc' }],
+    accomGuideDetails: [{ id: 'ara', badge: '#1', name: '뉴월드 588호', sub: '테스트', platform: '트립온', code: 'NW-CI', room: '4BR', time: '14:00', priceStatus: '결제 완료', priceKey: 'newworld', vietName: 'New World Phu Quoc', vietAddress: 'Khem Beach, Phu Quoc' }],
+    roomAlloc: [],
+    vehicleData: [{ badge: '1', name: '차량1', platform: 'MRT', code: 'V1', detail: '16인승', contact: '카톡', priceStatus: '결제 완료', priceKey: 'busan_pickup', codePending: false }],
+    shoppingData: [], medsData: [], contactsData: [],
+    checklistGroups: [{ group: '필수', items: [{ id: 'c1', text: '여권 확인' }] }],
+    htPins: Array.from({ length: 11 }, (_, i) => ({ id: `ht${i}`, num: i+1, name: `핀${i+1}`, short: `P${i+1}`, cat: 'water', x: 10 + i*7, y: 50, hours: '09:30~16:45' })),
+    htCats: { water: { label: '워터파크', dot: 'bg-ocean-700', badge: 'bg-ocean-50 text-ocean-800 border-ocean-200' } },
+    stCats: { spot: { label: '명소', dot: 'bg-sunset-700', badge: 'bg-orange-50 text-orange-800 border-orange-200' } },
+    stMaps: {
+      main: { title: '메인', img: './assets/sunset_main_map.jpg', pins: Array.from({ length: 10 }, (_, i) => ({ id: `m${i}`, num: i+1, name: `M${i+1}`, short: `M${i+1}`, cat: 'spot', x: 10+i*8, y: 40 })) },
+      hillside: { title: '루나솔', img: './assets/hillside_lunasol_map.jpg', pins: Array.from({ length: 7 }, (_, i) => ({ id: `h${i}`, num: i+1, name: `H${i+1}`, short: `H${i+1}`, cat: 'spot', x: 15+i*10, y: 40 })) },
+      wide: { title: '광역', img: './assets/sunset_wide_map.jpg', pins: Array.from({ length: 6 }, (_, i) => ({ id: `w${i}`, num: i+1, name: `W${i+1}`, short: `W${i+1}`, cat: 'spot', x: 15+i*12, y: 40 })) }
+    },
+    cardLabels: ['전체 요약', '1일차', '2일차', '3일차', '4일차', '5일차', '6일차', '꿀팁·체크'],
+    cardSchedules: Object.fromEntries([1,2,3,4,5,6].map(d => [String(d), [{ slot: '오전', items: [{ kind: 'activity', time: '09:30', title: `일정 ${d}`, sub: '세부 내용' }] }]])),
+    alarmEvents: [
+      { key: 'seoul-depart', day: 1, team: 'seoul', tzid: 'Asia/Seoul', startIso: '2027-02-14T18:00:00+09:00', endIso: '2027-02-15T00:15:00+09:00', displayTime: '18:00', title: '[서울팀] 인천 출발 7C2315', location: '인천', description: '제주항공' },
+      { key: 'busan-depart', day: 1, team: 'busan', tzid: 'Asia/Seoul', startIso: '2027-02-14T19:35:00+09:00', endIso: '2027-02-15T01:30:00+09:00', displayTime: '19:35', title: '[부산팀] 김해 출발 ZE981', location: '김해', description: '이스타항공' }
+    ]
+  };
+  const vault = {
+    version: 'v27',
+    support: 10000000,
+    toss: { vnd: 19230424, evalKrw: 981309, principalKrw: 998279, updatedLabel: 'CI 테스트' },
+    fixedItems: [
+      { id: 'a1', cat: 'air', label: '항공', title: '항공 확정', ref: 'HDBNPH', krw: 5450200, status: '결제완료' },
+      { id: 'h1', cat: 'accom', label: '숙소', title: '숙소 확정', ref: '1066905', krw: 2798422, status: '결제완료' },
+      { id: 'c1', cat: 'car', label: '차량', title: '차량 확정', ref: 'EXP', krw: 85400, status: '결제완료' }
+    ],
+    defaultVariableItems: [{ id: 'v1', cat: 'food', day: '1일차', title: '식사', note: '테스트', krw: 1815000 }],
+    revealedPrices: { flight: { busan_flight: '3,468,200원', seoul_flight: '1,982,000원' }, accom: { total: '2,798,422원', ara: '245,000원', newworld: '1,693,022원' }, vehicle: { busan_pickup: '15,100원' } }
+  };
+  return {
+    familyEnv: await encryptJson(family, FAMILY_PW, AAD_FAMILY),
+    vaultEnv: await encryptJson(vault, VAULT_PW, AAD_VAULT)
+  };
+}
+
+function findChromeExecutable() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    '/opt/ms-playwright/chromium-1255/chrome-linux64/chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser'
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  return undefined;
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error('E2E ASSERTION FAILED: ' + msg);
+}
+
+async function run() {
+  fs.mkdirSync(ARTIFACT_SHOT_DIR, { recursive: true });
+  const serverOverrides = {};
+  const server = createStaticServer(serverOverrides);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}/mango-family-trip-v27/season4/`;
+
+  const execPath = findChromeExecutable();
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: execPath,
+    args: ['--no-sandbox', '--disable-dev-shm-usage']
+  });
+
+  const errors = [];
+  const cspViolations = [];
+  const externalRequests = [];
+
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 412, height: 915 },
+      deviceScaleFactor: 2,
+      acceptDownloads: true,
+      serviceWorkers: 'allow'
+    });
+    const page = await context.newPage();
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        // Ignore offline intentional tile abort when testing offline fallback
+        if (!text.includes('arcgisonline')) errors.push('console.error: ' + text);
+      }
+    });
+    page.on('pageerror', (err) => errors.push('pageerror: ' + err.message));
+    page.on('request', (req) => {
+      const url = req.url();
+      if (url.startsWith('http://') || url.startsWith('https://')) {
+        if (!url.startsWith(`http://127.0.0.1:${port}`)) {
+          externalRequests.push(url);
+        }
+      }
+    });
+    // Block external tile calls cleanly so offline test stays deterministic
+    await page.route('https://server.arcgisonline.com/**', (route) => route.abort());
+
+    if (USE_FIXTURE) {
+      // First verify real deployed encrypted JSON files return HTTP 200 and valid schema
+      const realFamRes = await fetch(baseUrl + 'data/family.enc.json');
+      const realVltRes = await fetch(baseUrl + 'data/vault.enc.json');
+      assert(realFamRes.ok && realVltRes.ok, 'Real encrypted JSON endpoints failed HTTP 200');
+      const realFamJson = await realFamRes.json();
+      const realVltJson = await realVltRes.json();
+      assert(realFamJson.alg === 'AES-256-GCM' && realVltJson.alg === 'AES-256-GCM', 'Real envelopes invalid');
+
+      const { familyEnv, vaultEnv } = await buildCiFixtures();
+      serverOverrides['season4/data/family.enc.json'] = JSON.stringify(familyEnv);
+      serverOverrides['season4/data/vault.enc.json'] = JSON.stringify(vaultEnv);
+    }
+
+    await page.addInitScript(() => {
+      window.__cspViolations = [];
+      document.addEventListener('securitypolicyviolation', (e) => {
+        window.__cspViolations.push(`${e.violatedDirective} :: ${e.blockedURI}`);
+      });
+    });
+
+    // 1) Initial Family Gate Check (unauthenticated)
+    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#familyPassInput');
+    const gateText = await page.innerText('body');
+    assert(!gateText.includes('HDBNPH') && !gateText.includes('ET2FRS') && !gateText.includes('8,334,022'), 'Sensitive data leaked before Family Gate unlock');
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '01_family_gate.png') });
+
+    // Wrong password rejected
+    await page.fill('#familyPassInput', 'WrongPwd99');
+    await page.click('#familyUnlockBtn');
+    await page.waitForSelector('#familyGateError:not(.hidden)');
+
+    // Correct 8+ char family passcode unlocks app
+    await page.fill('#familyPassInput', FAMILY_PW);
+    await page.click('#familyUnlockBtn');
+    await page.waitForSelector('#appShell:not(.hidden)', { timeout: 15000 });
+    await page.waitForSelector('#noticesModal', { timeout: 5000 });
+    // Wait for images on Card 0 to load
+    await page.waitForTimeout(300);
+
+    // Screenshot 2: Today's schedule + Notice popup
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '02_today_notice.png') });
+
+    // Dismiss notice modal
+    await page.click('#noticesModal button:has-text("모두 확인 완료")');
+    await page.waitForTimeout(150);
+
+    // Preview Day 3 & verify today highlight banner
+    await page.selectOption('#previewDaySelect', '3');
+    await page.waitForSelector('#todayHighlightBanner');
+    const bannerTxt = await page.innerText('#todayHighlightBanner');
+    assert(bannerTxt.includes('미리보기(Day 3)'), 'Preview day banner missing');
+
+    // Verify zero budget amounts on public tabs
+    await page.click('button[data-tab="home"]');
+    await page.waitForTimeout(150);
+    const homeTxt = await page.innerText('#panel-home');
+    assert(homeTxt.includes('HDBNPH'), 'Family flight PNR missing after unlock');
+    assert(homeTxt.includes('20:30 공항 출발'), 'A11 20:30 departure time not reflected on Home');
+    assert(!homeTxt.includes('3,468,200') && !homeTxt.includes('1,982,000'), 'Flight prices leaked while locked');
+    assert(homeTxt.includes('결제 완료'), 'Price hidden badge missing on Home');
+
+    // Verify reload persists Family unlock (remember device JWK) + Checklist persistence
+    await page.click('button[data-tab="checklist"]');
+    const firstChk = page.locator('#panel-checklist input[type="checkbox"]').first();
+    await firstChk.check();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('#appShell:not(.hidden)', { timeout: 15000 });
+    await page.click('button[data-tab="checklist"]');
+    assert(await page.locator('#panel-checklist input[type="checkbox"]').first().isChecked(), 'Checklist state did not persist across reload');
+
+    // 2) Place/Restaurant Adder test (User Request #5) — Full URL + Short link + Edit/Delete
+    await page.click('button[data-tab="cards"]');
+    await page.click('#cardAddPlaceBtn');
+    await page.waitForSelector('#placeAdderModal');
+    await page.selectOption('#paDaySelect', '2');
+    await page.selectOption('#paCatSelect', '식당');
+    await page.selectOption('#paRegionSelect', '선셋타운');
+    await page.fill('#paNameInput', '테스트망고식당');
+    await page.fill('#paUrlInput', 'https://www.google.com/maps/place/Test+Mango/@10.0295,104.0061,17z');
+    await page.waitForTimeout(150);
+    const parseTxt = await page.innerText('#paParseStatus');
+    assert(parseTxt.includes('좌표 자동 추출 완료'), 'Google Maps URL auto coord extraction failed');
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '03_place_adder.png') });
+    await page.click('#paSaveBtn');
+    await page.waitForTimeout(200);
+
+    // Add shortened maps.app.goo.gl restaurant & then delete it via edit modal
+    await page.click('#cardAddPlaceBtn');
+    await page.waitForSelector('#placeAdderModal');
+    await page.selectOption('#paDaySelect', '3');
+    await page.selectOption('#paCatSelect', '식당');
+    await page.selectOption('#paRegionSelect', '소나시');
+    await page.fill('#paNameInput', '단축링크맛집');
+    await page.fill('#paUrlInput', 'https://maps.app.goo.gl/testShort123');
+    await page.waitForTimeout(150);
+    assert((await page.innerText('#paParseStatus')).includes('짧은 구글맵 링크 확인'), 'Short URL detection failed');
+    await page.click('#paSaveBtn');
+    await page.waitForTimeout(200);
+
+    // Check added places appear in Dining tab alongside Com Di Di & 반쎄오 꾸어이2 ('남부')
+    await page.click('button[data-tab="dining"]');
+    const diningTxt = await page.innerText('#panel-dining');
+    assert(diningTxt.includes('테스트망고식당'), 'Added restaurant not visible in Dining tab');
+    assert(diningTxt.includes('단축링크맛집'), 'Short URL restaurant not visible in Dining tab');
+    assert(diningTxt.includes('껌디디'), 'Com Di Di missing from Dining tab');
+    assert(diningTxt.includes('남부'), '남부 region filter missing from Dining tab');
+
+    // Delete short-link restaurant via Edit modal
+    const shortCard = page.locator('#panel-dining article', { hasText: '단축링크맛집' });
+    await shortCard.locator('button:has-text("수정")').click();
+    await page.waitForSelector('#placeAdderModal');
+    await page.click('#placeAdderModal button:has-text("삭제")');
+    await page.waitForTimeout(150);
+    assert(!(await page.innerText('#panel-dining')).includes('단축링크맛집'), 'Deleted custom restaurant still shown');
+
+    await page.click('#panel-dining button:has-text("남부")');
+    assert((await page.innerText('#panel-dining')).includes('반쎄오'), '반쎄오 꾸어이2 unreachable via 남부 filter');
+
+    // 3) Budget Admin Tab (locked -> wrong -> unlock -> tables -> toggle -> ledger -> CSV/JSON -> lock)
+    await page.click('button[data-tab="budget"]');
+    await page.waitForSelector('#budgetPassInput');
+    await page.waitForTimeout(300);
+    assert((await page.locator('#budgetProtectedBody').count()) === 0, 'Protected budget body present while locked');
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '04_budget_locked.png') });
+
+    // Wrong vault password
+    await page.fill('#budgetPassInput', 'WrongVault9');
+    await page.click('#budgetUnlockBtn');
+    await page.waitForSelector('#budgetLockError:not(.hidden)');
+
+    // Correct vault password
+    await page.fill('#budgetPassInput', VAULT_PW);
+    await page.click('#budgetUnlockBtn');
+    await page.waitForSelector('#budgetProtectedBody', { timeout: 15000 });
+    const budgetTxt = await page.innerText('#budgetProtectedBody');
+    assert(budgetTxt.includes('10,000,000원') && budgetTxt.includes('8,334,022원') && budgetTxt.includes('1,665,978원'), 'Budget table 1 numbers mismatch');
+    assert(budgetTxt.includes('19,230,424 VND'), 'Toss VND balance missing');
+
+    // Add an actual expense (toss_vnd) and verify deduction
+    await page.fill('#expAmtInp', '230424');
+    await page.fill('#expTitleInp', '테스트식사');
+    await page.click('#addExpenseBtn');
+    await page.waitForTimeout(200);
+    assert((await page.innerText('#poolTossRemaining')).includes('19,000,000'), 'Toss VND 4-pool deduction failed');
+
+    // Verify CSV (UTF-8 BOM) & JSON backup downloads
+    const [csvDl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#exportCsvBtn')
+    ]);
+    const csvBuf = fs.readFileSync(await csvDl.path());
+    assert(csvBuf[0] === 0xef && csvBuf[1] === 0xbb && csvBuf[2] === 0xbf, 'CSV missing UTF-8 BOM');
+
+    const [jsonDl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#exportJsonBtn')
+    ]);
+    const jsonObj = JSON.parse(fs.readFileSync(await jsonDl.path(), 'utf8'));
+    assert(jsonObj.schema === 'mango-s4-budget-backup' && jsonObj.expenses.length === 1, 'JSON backup invalid');
+
+    // Selective RAM visibility toggle ON -> verify Home reveals flight price
+    await page.check('input[data-vis-key="flight"]');
+    await page.click('button[data-tab="home"]');
+    assert((await page.innerText('#panel-home')).includes('3,468,200원'), 'RAM selective flight price reveal failed');
+
+    // Screenshot 5: Unlocked budget tables & ledger
+    await page.click('button[data-tab="budget"]');
+    await page.waitForTimeout(350);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '05_budget_tables_ledger.png'), fullPage: false });
+
+    // Lock vault -> verify DOM purged & Home returns to hidden
+    await page.click('#budgetLockBtn');
+    await page.waitForSelector('#budgetPassInput');
+    assert((await page.locator('#budgetProtectedBody').count()) === 0, 'Protected body not purged on lock');
+    await page.click('button[data-tab="home"]');
+    assert(!(await page.innerText('#panel-home')).includes('3,468,200원'), 'Flight price remained visible after vault lock');
+
+    // 4) Sunset Town 3-map switcher (10/7/6 pins) + 1.6x zoom NO horizontal overflow!
+    await page.click('button[data-tab="sunset"]');
+    await page.waitForTimeout(200);
+    assert((await page.locator('[data-stpin]').count()) === 10, 'Sunset main map expected 10 pins');
+    await page.click('[data-stmode="hillside"]');
+    await page.waitForTimeout(150);
+    assert((await page.locator('[data-stpin]').count()) === 7, 'Sunset hillside map expected 7 pins');
+    await page.click('#stZoomBtn');
+    await page.waitForTimeout(150);
+    const overflowSunset = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert(overflowSunset <= 1, `Horizontal overflow on Sunset 1.6x zoom: ${overflowSunset}px`);
+    await page.click('[data-stmode="wide"]');
+    await page.waitForTimeout(150);
+    assert((await page.locator('[data-stpin]').count()) === 6, 'Sunset wide map expected 6 pins');
+    await page.click('[data-stmode="main"]');
+    await page.click('#stZoomBtn'); // back to 1x
+
+    // Hon Thom 11 pins + images loaded
+    await page.click('button[data-tab="honthom"]');
+    await page.waitForTimeout(200);
+    assert((await page.locator('[data-htpin]').count()) === 11, 'Hon Thom expected 11 pins');
+
+    // Verify all visible images loaded cleanly across Accom + Sunset
+    await page.click('button[data-tab="accom"]');
+    await page.waitForTimeout(200);
+    const accomTxt = await page.innerText('#panel-accom');
+    assert(accomTxt.includes('588호') || accomTxt.includes('뉴월드'), 'Accom guide missing New World details');
+    // Open driver card screenshot
+    await page.click('#panel-accom button:has-text("기사님께 주소 보여주기") >> nth=0');
+    await page.waitForSelector('#driverCardModal');
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '06_sunset_maps_accom.png') });
+    await page.click('#driverCardModal button:has-text("닫기")');
+
+    // Check all images in DOM
+    const brokenImgs = await page.evaluate(() => {
+      return [...document.querySelectorAll('img')]
+        .filter(img => img.getAttribute('src'))
+        .filter(img => !img.complete || img.naturalWidth === 0)
+        .map(img => img.getAttribute('src'));
+    });
+    assert(brokenImgs.length === 0, 'Broken images found: ' + brokenImgs.join(', '));
+
+    // 5) Bookings tab check (no budget/savings text, 3 vehicles)
+    if (!USE_FIXTURE) {
+      await page.click('button[data-tab="bookings"]');
+      const bookingsTxt = await page.innerText('#panel-bookings');
+      assert(bookingsTxt.includes('차량 3건') && !bookingsTxt.includes('409,800') && !bookingsTxt.includes('1,000만'), 'Bookings tab budget/count mismatch');
+    }
+
+    // 6) ICS download check (Busan team)
+    await page.click('button[data-tab="cards"]');
+    await page.click('#cardAlarmBtn');
+    await page.waitForSelector('#alarmModal');
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#alarmModal button:has-text("부산팀 (6인) 전용")')
+    ]);
+    const dlPath = await dl.path();
+    const icsContent = fs.readFileSync(dlPath, 'utf8');
+    assert(icsContent.includes('BEGIN:VCALENDAR') && icsContent.includes('ZE981') && !icsContent.includes('7C2315'), 'Busan ICS content invalid');
+
+    // 7) Senior mode check (no budget, no personal phone, persists on reload via ?mode=senior)
+    await page.goto(baseUrl + '?mode=senior', { waitUntil: 'networkidle' });
+    await page.waitForSelector('#seniorView:not(.hidden)');
+    await page.waitForTimeout(200);
+    const seniorTxt = await page.innerText('#seniorView');
+    assert(!seniorTxt.includes('010-3587') && !seniorTxt.includes('3,468,200') && !seniorTxt.includes('8,334,022'), 'Senior mode leaked personal phone or budget');
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '07_senior_mode.png') });
+
+    // Confirm SW registered & test Offline reload + Offline real-map auto-fallback
+    const swReady = await page.evaluate(async () => {
+      if (!('serviceWorker' in navigator)) return false;
+      const reg = await navigator.serviceWorker.ready;
+      return Boolean(reg.active);
+    });
+    assert(swReady, 'Service Worker did not activate');
+
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#appShell:not(.hidden)', { timeout: 10000 });
+    await page.goto(baseUrl + '?mode=normal', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#appShell:not(.hidden)', { timeout: 10000 });
+    await page.click('button[data-tab="planner"]');
+    await page.waitForSelector('#modeRealBtn');
+    await page.click('#modeRealBtn');
+    await page.waitForTimeout(250);
+    assert((await page.locator('#leafletMap').count()) === 0, 'Offline real-map did not auto-fallback to illustrated map');
+    await context.setOffline(false);
+
+    // Check 390x844 iPhone viewport horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(baseUrl + '?mode=normal', { waitUntil: 'networkidle' });
+    await page.waitForSelector('#appShell:not(.hidden)');
+    const overflow390 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert(overflow390 <= 1, `Horizontal overflow at 390x844: ${overflow390}px`);
+
+    const violations = await page.evaluate(() => window.__cspViolations || []);
+    cspViolations.push(...violations);
+
+    assert(errors.length === 0, 'Runtime/console errors: ' + errors.join(' | '));
+    assert(cspViolations.length === 0, 'CSP violations: ' + cspViolations.join(' | '));
+    console.log(`E2E PASS! 0 console errors, 0 CSP violations, 7 screenshots saved to ${ARTIFACT_SHOT_DIR}`);
+    console.log(`(External blocked tile requests count: ${externalRequests.length})`);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
