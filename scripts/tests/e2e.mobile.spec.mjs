@@ -380,6 +380,7 @@ async function run() {
     await page.goto(baseUrl + '?mode=senior', { waitUntil: 'networkidle' });
     await page.waitForSelector('#seniorView:not(.hidden)');
     await page.waitForTimeout(200);
+    assert(await page.locator('#mobileBottomNav').isHidden(), 'mobileBottomNav should be hidden in senior mode');
     const seniorTxt = await page.innerText('#seniorView');
     assert(!seniorTxt.includes('010-3587') && !seniorTxt.includes('3,468,200') && !seniorTxt.includes('8,334,022'), 'Senior mode leaked personal phone or budget');
     await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '07_senior_mode.png') });
@@ -404,19 +405,98 @@ async function run() {
     assert((await page.locator('#leafletMap').count()) === 0, 'Offline real-map did not auto-fallback to illustrated map');
     await context.setOffline(false);
 
-    // Check 390x844 iPhone viewport horizontal overflow
+    // Check 390x844 iPhone viewport horizontal overflow + mobileBottomNav quick jump
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(baseUrl + '?mode=normal', { waitUntil: 'networkidle' });
     await page.waitForSelector('#appShell:not(.hidden)');
     const overflow390 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert(overflow390 <= 1, `Horizontal overflow at 390x844: ${overflow390}px`);
+    assert(await page.locator('#mobileBottomNav').isVisible(), 'mobileBottomNav should be visible on mobile 390x844');
+    await page.click('#mobileBottomNav button[data-quick-tab="dining"]');
+    assert(await page.locator('#panel-dining.active').isVisible(), 'mobileBottomNav dining quick jump failed');
+
+    // 8) Desktop 1280x720 Verification Suite (single-row 11 tabs, lock button, banner, map labels, Day 2 coords)
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(baseUrl + '?mode=normal', { waitUntil: 'networkidle' });
+    await page.waitForSelector('#appShell:not(.hidden)');
+    await page.waitForTimeout(250);
+    const overflow1280 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert(overflow1280 <= 1, `Horizontal overflow at 1280x720: ${overflow1280}px`);
+    assert(await page.locator('#mobileBottomNav').isHidden(), 'mobileBottomNav should be hidden on desktop 1280x720');
+
+    const lockBox = await page.locator('#headerLockBtn').boundingBox();
+    const lockTxt = await page.locator('#headerLockBtn').innerText();
+    assert(lockBox && lockBox.width >= 50 && lockTxt.includes('잠금'), `headerLockBtn layout invalid: ${JSON.stringify(lockBox)} ${lockTxt}`);
+
+    const navStats = await page.evaluate(() => {
+      const btns = [...document.querySelectorAll('#mainNav .nav-btn')];
+      const rects = btns.map(b => b.getBoundingClientRect());
+      return {
+        count: btns.length,
+        minTop: Math.min(...rects.map(r => r.top)),
+        maxTop: Math.max(...rects.map(r => r.top)),
+        maxRight: Math.max(...rects.map(r => r.right))
+      };
+    });
+    assert(navStats.count === 11, `Expected 11 main nav tabs, got ${navStats.count}`);
+    assert(navStats.maxRight <= 1280, `Desktop tabs overflow viewport right edge: ${navStats.maxRight}`);
+    assert(navStats.maxTop - navStats.minTop <= 4, `Desktop tabs wrapped onto multiple rows: minTop=${navStats.minTop}, maxTop=${navStats.maxTop}`);
+
+    const bannerCheck = await page.evaluate(() => {
+      const img = document.querySelector('#panel-cards img[src*="banner.jpg"]');
+      const h2 = document.querySelector('#panel-cards h2');
+      if (!img || !h2) return { ok: false, reason: 'missing' };
+      const ir = img.getBoundingClientRect();
+      const hr = h2.getBoundingClientRect();
+      return { ok: hr.top >= ir.bottom - 2, imgBottom: ir.bottom, h2Top: hr.top };
+    });
+    assert(bannerCheck.ok, `Hero banner title overlaps image: ${JSON.stringify(bannerCheck)}`);
+
+    // Switch to Planner Day 2 & verify label toggle + coordinates
+    await page.click('button[data-tab="planner"]');
+    await page.waitForSelector('#panel-planner button:has-text("2일차")');
+    await page.click('#panel-planner button:has-text("2일차")');
+    await page.waitForTimeout(250);
+    await page.waitForSelector('#plannerLabelToggleBtn');
+    const lblCountInitial = await page.locator('#panel-planner .planner-pin-label:visible').count();
+    assert(lblCountInitial >= 2, `Expected visible pin labels initially, got ${lblCountInitial}`);
+    await page.click('#plannerLabelToggleBtn');
+    await page.waitForTimeout(100);
+    const lblCountHidden = await page.locator('#panel-planner .planner-pin-label:visible').count();
+    assert(lblCountHidden <= 1, `Expected at most 1 selected label when hidden, got ${lblCountHidden}`);
+    await page.click('#plannerLabelToggleBtn');
+    await page.waitForTimeout(150);
+
+    if (!USE_FIXTURE) {
+      const d2Check = await page.evaluate(() => {
+        const getCenter = (num) => {
+          const el = document.querySelector(`#panel-planner .map-pin[data-pin-num="${num}"]`);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        };
+        const p3 = getCenter(3);
+        const p4 = getCenter(4);
+        const p5 = getCenter(5);
+        const p6 = getCenter(6);
+        return {
+          p3, p4, p5, p6,
+          dist34: p3 && p4 ? Math.hypot(p3.x - p4.x, p3.y - p4.y) : 0
+        };
+      });
+      assert(d2Check.p5 && d2Check.p6 && d2Check.p5.y < d2Check.p6.y, `Expected Pin 5 (Agarwood) north of Pin 6 (Bee Farm): ${JSON.stringify(d2Check)}`);
+      assert(d2Check.dist34 >= 25, `Expected Pin 3 and Pin 4 separated >=25px, got ${d2Check.dist34.toFixed(1)}px`);
+    }
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '08_desktop_1280.png') });
 
     const violations = await page.evaluate(() => window.__cspViolations || []);
     cspViolations.push(...violations);
 
     assert(errors.length === 0, 'Runtime/console errors: ' + errors.join(' | '));
     assert(cspViolations.length === 0, 'CSP violations: ' + cspViolations.join(' | '));
-    console.log(`E2E PASS! 0 console errors, 0 CSP violations, 7 screenshots saved to ${ARTIFACT_SHOT_DIR}`);
+    console.log(`E2E PASS! 0 console errors, 0 CSP violations, 8 screenshots saved to ${ARTIFACT_SHOT_DIR}`);
     console.log(`(External blocked tile requests count: ${externalRequests.length})`);
   } finally {
     await browser.close();

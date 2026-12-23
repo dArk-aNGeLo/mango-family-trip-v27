@@ -10,7 +10,7 @@ import { initStore, getState, setFamilyData, setNoticeFeed, persistState, subscr
 import { initFamilySession, tryAutoUnlockFamily } from './state/family-session.js';
 import { initVaultSession, lockVault } from './state/vault-session.js';
 import { renderFamilyGate } from './features/family-gate.js';
-import { renderHeader, setupPwaInstallCapture } from './features/nav-header.js';
+import { renderHeader, renderMobileBottomNav, setupPwaInstallCapture } from './features/nav-header.js';
 import { renderCards } from './features/cards.js';
 import { renderPlanner, invalidatePlannerMap } from './features/planner.js';
 import { renderHome } from './features/home.js';
@@ -87,6 +87,7 @@ function switchTab(tabId) {
     toggleSeniorMode,
     handleFamilyLoggedOut
   );
+  renderMobileBottomNav(document.getElementById('mobileBottomNav'), switchTab, toggleSeniorMode);
   updateChecklistBadge();
   syncHeaderHeightVar();
 
@@ -118,6 +119,7 @@ function applySeniorVisibility() {
     toggleSeniorMode,
     handleFamilyLoggedOut
   );
+  renderMobileBottomNav(document.getElementById('mobileBottomNav'), switchTab, toggleSeniorMode);
   updateChecklistBadge();
   if (isSenior) {
     renderSeniorView(seniorView);
@@ -136,6 +138,7 @@ function toggleSeniorMode() {
 
 function handleFamilyLoggedOut() {
   mounted = false;
+  document.getElementById('mobileBottomNav')?.classList.add('hidden');
   document.getElementById('appShell')?.classList.add('hidden');
   renderFamilyGate(document.getElementById('familyGate'), mountApp);
 }

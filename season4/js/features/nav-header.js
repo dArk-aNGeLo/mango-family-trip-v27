@@ -4,11 +4,12 @@
 
 import { el, clear } from '../core/dom.js';
 import { getDDayStatus } from '../core/trip-time.js';
-import { getState, emit } from '../state/store.js';
+import { getState, getFamilyData, emit } from '../state/store.js';
 import { lockVault } from '../state/vault-session.js';
 import { lockFamilyAndForget } from '../state/family-session.js';
 import { openNoticesModal, updateNoticeBadge } from './notices.js';
 import { openShareModal } from './share.js';
+import { openDriverCard } from './driver-card.js';
 import { openModal, showToast } from './ui-helpers.js';
 import { buildKakaoBanner } from './family-gate.js';
 
@@ -112,7 +113,7 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
       })
     : null;
 
-  const topBar = el('div', { className: 'max-w-6xl mx-auto px-3 sm:px-4 pt-2.5 pb-2 space-y-2' }, [
+  const topBar = el('div', { className: 'max-w-7xl mx-auto px-3 sm:px-4 pt-2.5 pb-2 space-y-2' }, [
     el('div', { className: 'flex items-center justify-between gap-2' }, [
       el('div', { className: 'flex items-center gap-2 min-w-0' }, [
         el('img', { src: './assets/icon-192.png', alt: '망고', className: 'w-9 h-9 rounded-xl shadow-sm shrink-0' }),
@@ -151,6 +152,7 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
           onClick: onToggleSenior
         }),
         !st.seniorMode ? el('button', {
+          id: 'headerLockBtn',
           type: 'button',
           'aria-label': '가족 암호 다시 잠그기',
           title: '가족 암호 로그아웃',
@@ -169,7 +171,7 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
         id: 'mainNav',
         role: 'tablist',
         'aria-label': '메인 메뉴',
-        className: 'flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-6 lg:pr-0 lg:flex-wrap lg:overflow-visible'
+        className: 'flex gap-1.5 xl:gap-1 overflow-x-auto no-scrollbar pb-0.5 pr-6 lg:pr-0 lg:flex-wrap xl:flex-nowrap lg:overflow-visible'
       }, NAV_TABS.map(tab => {
         const active = st.activeTab === tab.id;
         return el('button', {
@@ -177,7 +179,7 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
           role: 'tab',
           'aria-selected': active ? 'true' : 'false',
           dataset: { tab: tab.id },
-          className: `nav-btn px-3 lg:px-2.5 py-2 lg:py-1.5 rounded-xl text-xs sm:text-sm lg:text-xs font-extrabold whitespace-nowrap min-h-[40px] lg:min-h-[36px] shrink-0 transition ${active ? 'bg-ocean-700 text-white shadow-sm' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'}`,
+          className: `nav-btn px-3 lg:px-2.5 xl:px-2 py-2 lg:py-1.5 rounded-xl text-xs sm:text-sm lg:text-xs xl:text-[11px] font-extrabold whitespace-nowrap min-h-[40px] lg:min-h-[36px] shrink-0 transition ${active ? 'bg-ocean-700 text-white shadow-sm' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'}`,
           onClick: () => onSelectTab(tab.id)
         }, [
           tab.label,
@@ -198,4 +200,58 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
   headerEl.append(kakaoBanner || '', installBanner || '', storageWarn || '', topBar);
   updateNoticeBadge();
   emit('headerRendered');
+}
+
+export function renderMobileBottomNav(navEl, onSelectTab, onToggleSenior) {
+  if (!navEl) return;
+  clear(navEl);
+  const st = getState();
+  if (st.seniorMode) {
+    navEl.classList.add('hidden');
+    return;
+  }
+  navEl.classList.remove('hidden');
+
+  const btnCls = (active) =>
+    `flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[48px] text-[11px] font-extrabold transition ${active ? 'bg-ocean-50 text-ocean-800' : 'text-slate-700 hover:bg-slate-100'}`;
+
+  const row = el('div', { className: 'grid grid-cols-5 max-w-lg mx-auto px-1 py-1 gap-0.5' }, [
+    el('button', {
+      type: 'button',
+      dataset: { quickTab: 'cards' },
+      className: btnCls(st.activeTab === 'cards'),
+      onClick: () => onSelectTab('cards')
+    }, [el('span', { className: 'text-base leading-none', text: '📰' }), el('span', { text: '오늘' })]),
+    el('button', {
+      type: 'button',
+      dataset: { quickTab: 'planner' },
+      className: btnCls(st.activeTab === 'planner'),
+      onClick: () => onSelectTab('planner')
+    }, [el('span', { className: 'text-base leading-none', text: '🗺️' }), el('span', { text: '지도' })]),
+    el('button', {
+      type: 'button',
+      dataset: { quickTab: 'dining' },
+      className: btnCls(st.activeTab === 'dining'),
+      onClick: () => onSelectTab('dining')
+    }, [el('span', { className: 'text-base leading-none', text: '🍽️' }), el('span', { text: '맛집' })]),
+    el('button', {
+      id: 'quickDriverBtn',
+      type: 'button',
+      className: btnCls(false),
+      onClick: () => {
+        const family = getFamilyData();
+        const stays = family?.accomData || [];
+        const dayNum = st.activeDay || 1;
+        const stay = dayNum <= 1 ? stays[0] : (dayNum <= 3 ? stays[1] : stays[2]) || stays[0];
+        if (stay) openDriverCard({ koName: stay.name, vietName: stay.vietName, vietAddress: stay.vietAddress, note: stay.time });
+      }
+    }, [el('span', { className: 'text-base leading-none', text: '🚖' }), el('span', { text: '기사님' })]),
+    el('button', {
+      id: 'quickSeniorBtn',
+      type: 'button',
+      className: btnCls(false),
+      onClick: onToggleSenior
+    }, [el('span', { className: 'text-base leading-none', text: '👴' }), el('span', { text: '큰글씨' })])
+  ]);
+  navEl.appendChild(row);
 }

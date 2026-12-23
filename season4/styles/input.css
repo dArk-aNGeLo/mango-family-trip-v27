@@ -35,8 +35,18 @@ body {
   top: var(--header-h, 104px);
 }
 
+.mobile-bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 .toast-safe-bottom {
-  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 768px) {
+  .toast-safe-bottom {
+    bottom: 1.25rem;
+  }
 }
 
 /* Official map scroll & zoom containers (Hon Thom & Sunset Town shared) */
@@ -178,6 +188,38 @@ body {
 .map-pin:hover,
 .map-pin.selected {
   transform: translate(-50%, -50%) scale(1.15);
+}
+
+.planner-pin-label {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 4px);
+  transform: translateX(-50%);
+  padding: 1.5px 6px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.22);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.map-pin.selected .planner-pin-label {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #ffffff;
+}
+
+.planner-labels-hidden .planner-pin-label {
+  display: none;
+}
+
+.planner-labels-hidden .map-pin.selected .planner-pin-label {
+  display: block;
 }
 
 @media print {

@@ -19,6 +19,7 @@ let leafletPolyline = null;
 let tileLayer = null;
 let tileErrorTimes = [];
 let tileLoadedCount = 0;
+let showPinLabels = true;
 
 function clamp(n, min, max) {
   return Math.min(max, Math.max(min, n));
@@ -94,21 +95,21 @@ function deconflictPinPositions(positions) {
   const out = positions.map((p) => ({ ...p }));
   for (let i = 1; i < out.length; i++) {
     let nudged = 0;
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       let clash = false;
       for (let j = 0; j < i; j++) {
         const dx = out[i].x - out[j].x;
         const dy = out[i].y - out[j].y;
-        if (Math.hypot(dx, dy) < 2.6) {
+        if (Math.hypot(dx, dy) < 4.2) {
           clash = true;
           break;
         }
       }
       if (!clash) break;
       nudged += 1;
-      const angle = ((i * 53 + nudged * 72) % 360) * (Math.PI / 180);
-      out[i].x = Math.round(clamp(out[i].x + Math.cos(angle) * 2.4, 8, 92) * 10) / 10;
-      out[i].y = Math.round(clamp(out[i].y + Math.sin(angle) * 2.4, 10, 90) * 10) / 10;
+      const angle = ((i * 53 + nudged * 36) % 360) * (Math.PI / 180);
+      out[i].x = Math.round(clamp(out[i].x + Math.cos(angle) * 3.8, 8, 92) * 10) / 10;
+      out[i].y = Math.round(clamp(out[i].y + Math.sin(angle) * 3.8, 10, 90) * 10) / 10;
     }
   }
   return out;
@@ -333,6 +334,7 @@ export function renderPlanner(container) {
     const rawPositions = stops.map((p, i) => resolveIllustratedPinPos(p, day, i, stops.length, allPlacesMap));
     const pinPositions = deconflictPinPositions(rawPositions);
     hasApproximatePin = pinPositions.some((pos) => pos.approximate);
+    mapStage.classList.toggle('planner-labels-hidden', !showPinLabels);
 
     const svg = svgEl('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', className: 'absolute inset-0 w-full h-full pointer-events-none' });
     if (stops.length > 1) {
@@ -349,8 +351,10 @@ export function renderPlanner(container) {
       stops.map((p, idx) => {
         const pos = pinPositions[idx];
         const sel = p.id === st.selectedSpotId;
+        const shortName = (p.name || '').split(' (')[0].slice(0, 10);
         return el('button', {
           type: 'button',
+          dataset: { pinNum: String(idx + 1) },
           className: `map-pin absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-full text-xs font-extrabold border-2 border-white shadow-md ${sel ? 'selected bg-sunset-700 text-white z-20' : 'bg-ocean-700 text-white z-10'}`,
           style: { left: `${pos.x}%`, top: `${pos.y}%` },
           'aria-label': `${idx + 1}. ${p.name}`,
@@ -358,7 +362,10 @@ export function renderPlanner(container) {
             st.selectedSpotId = p.id;
             renderPlanner(container);
           }
-        }, [String(idx + 1)]);
+        }, [
+          String(idx + 1),
+          el('span', { className: 'planner-pin-label', text: shortName })
+        ]);
       })
     );
     mapStage.append(
@@ -406,7 +413,17 @@ export function renderPlanner(container) {
           }
         })
       ]),
-      st.mapMode === 'illust' ? el('div', { className: 'flex items-center gap-1' }, [
+      st.mapMode === 'illust' ? el('div', { className: 'flex flex-wrap items-center gap-1' }, [
+        el('button', {
+          id: 'plannerLabelToggleBtn',
+          type: 'button',
+          className: 'px-2.5 h-9 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800 whitespace-nowrap',
+          text: showPinLabels ? '🏷️ 라벨 숨기기' : '🏷️ 라벨 보이기',
+          onClick: () => {
+            showPinLabels = !showPinLabels;
+            renderPlanner(container);
+          }
+        }),
         el('button', { type: 'button', className: 'w-9 h-9 rounded-lg bg-white border border-slate-300 font-bold text-slate-800', text: '−', 'aria-label': '축소', onClick: () => applyZoom(zoom - 0.5) }),
         zoomText,
         el('button', { type: 'button', className: 'w-9 h-9 rounded-lg bg-white border border-slate-300 font-bold text-slate-800', text: '+', 'aria-label': '확대', onClick: () => applyZoom(zoom + 0.5) }),
