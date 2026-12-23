@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mango-s4-v27';
+const CACHE_NAME = 'mango-s4-v27-r2';
 const PRECACHE_ASSETS = [
   "./",
   "./assets/apple-touch-icon.png",
@@ -73,7 +73,7 @@ function canonicalRelPath(url) {
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
   );
   self.skipWaiting();
 });
