@@ -20,12 +20,98 @@ let tileLayer = null;
 let tileErrorTimes = [];
 let tileLoadedCount = 0;
 
-function getPinPos(place, idx, total) {
-  if (Number.isFinite(place.x) && Number.isFinite(place.y)) {
-    return { x: place.x, y: place.y };
+function clamp(n, min, max) {
+  return Math.min(max, Math.max(min, n));
+}
+
+export function resolveIllustratedPinPos(place, day, idx, total, allPlacesMap = {}) {
+  const dayKey = String(day);
+  const mp = place?.mapPos?.[dayKey] || place?.mapPos?.[day];
+  if (Array.isArray(mp) && mp.length >= 2 && Number.isFinite(Number(mp[0])) && Number.isFinite(Number(mp[1]))) {
+    return { x: Number(mp[0]), y: Number(mp[1]), approximate: false };
   }
+
+  const anchors = Object.values(allPlacesMap || {}).filter((a) => {
+    const amp = a?.mapPos?.[dayKey] || a?.mapPos?.[day];
+    return Array.isArray(amp) && amp.length >= 2 && Number.isFinite(Number(amp[0])) && Number.isFinite(Number(amp[1]));
+  }).map((a) => {
+    const amp = a.mapPos[dayKey] || a.mapPos[day];
+    return { ...a, ax: Number(amp[0]), ay: Number(amp[1]) };
+  });
+
+  if (Number.isFinite(Number(place?.lat)) && Number.isFinite(Number(place?.lng))) {
+    const pLat = Number(place.lat);
+    const pLng = Number(place.lng);
+    const gpsAnchors = anchors.filter((a) => Number.isFinite(Number(a.lat)) && Number.isFinite(Number(a.lng)));
+    if (gpsAnchors.length >= 2) {
+      let wSum = 0;
+      let xSum = 0;
+      let ySum = 0;
+      for (const a of gpsAnchors) {
+        const dLat = pLat - Number(a.lat);
+        const dLng = pLng - Number(a.lng);
+        const w = 1 / (dLat * dLat + dLng * dLng + 1e-7);
+        wSum += w;
+        xSum += a.ax * w;
+        ySum += a.ay * w;
+      }
+      if (wSum > 0) {
+        return {
+          x: Math.round(clamp(xSum / wSum, 10, 90) * 10) / 10,
+          y: Math.round(clamp(ySum / wSum, 12, 88) * 10) / 10,
+          approximate: true
+        };
+      }
+    }
+  }
+
+  if (place?.region) {
+    const regionAnchors = anchors.filter((a) => a.region === place.region);
+    if (regionAnchors.length >= 1) {
+      const avgX = regionAnchors.reduce((s, a) => s + a.ax, 0) / regionAnchors.length;
+      const avgY = regionAnchors.reduce((s, a) => s + a.ay, 0) / regionAnchors.length;
+      return {
+        x: Math.round(clamp(avgX, 10, 90) * 10) / 10,
+        y: Math.round(clamp(avgY, 12, 88) * 10) / 10,
+        approximate: true
+      };
+    }
+  }
+
+  if (Number.isFinite(place?.x) && Number.isFinite(place?.y)) {
+    return { x: Number(place.x), y: Number(place.y), approximate: true };
+  }
+
   const cols = Math.max(2, total);
-  return { x: 15 + ((idx * 70) / (cols - 1 || 1)), y: 50 + ((idx % 2 === 0) ? -12 : 12) };
+  return {
+    x: Math.round((18 + ((idx * 64) / (cols - 1 || 1))) * 10) / 10,
+    y: 36 + ((idx % 2) * 24),
+    approximate: true
+  };
+}
+
+function deconflictPinPositions(positions) {
+  const out = positions.map((p) => ({ ...p }));
+  for (let i = 1; i < out.length; i++) {
+    let nudged = 0;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      let clash = false;
+      for (let j = 0; j < i; j++) {
+        const dx = out[i].x - out[j].x;
+        const dy = out[i].y - out[j].y;
+        if (Math.hypot(dx, dy) < 2.6) {
+          clash = true;
+          break;
+        }
+      }
+      if (!clash) break;
+      nudged += 1;
+      const angle = ((i * 53 + nudged * 72) % 360) * (Math.PI / 180);
+      out[i].x = Math.round(clamp(out[i].x + Math.cos(angle) * 2.4, 8, 92) * 10) / 10;
+      out[i].y = Math.round(clamp(out[i].y + Math.sin(angle) * 2.4, 10, 90) * 10) / 10;
+    }
+  }
+  return out;
 }
 
 function escapeXml(str) {
@@ -241,13 +327,16 @@ export function renderPlanner(container) {
     className: 'relative w-full aspect-[16/9] bg-sky-100 overflow-auto touch-pan-y'
   });
 
+  let hasApproximatePin = false;
   if (st.mapMode === 'illust') {
+    const allPlacesMap = getAllPlaces();
+    const rawPositions = stops.map((p, i) => resolveIllustratedPinPos(p, day, i, stops.length, allPlacesMap));
+    const pinPositions = deconflictPinPositions(rawPositions);
+    hasApproximatePin = pinPositions.some((pos) => pos.approximate);
+
     const svg = svgEl('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', className: 'absolute inset-0 w-full h-full pointer-events-none' });
     if (stops.length > 1) {
-      const pts = stops.map((p, i) => {
-        const pos = getPinPos(p, i, stops.length);
-        return `${pos.x},${pos.y}`;
-      }).join(' ');
+      const pts = pinPositions.map((pos) => `${pos.x},${pos.y}`).join(' ');
       svg.appendChild(svgEl('polyline', {
         points: pts,
         fill: 'none',
@@ -258,11 +347,11 @@ export function renderPlanner(container) {
     }
     const pinsLayer = el('div', { className: 'absolute inset-0' },
       stops.map((p, idx) => {
-        const pos = getPinPos(p, idx, stops.length);
+        const pos = pinPositions[idx];
         const sel = p.id === st.selectedSpotId;
         return el('button', {
           type: 'button',
-          className: `map-pin absolute -translate-x-1/2 -translate-y-full px-2 py-1 rounded-full text-xs font-extrabold border-2 border-white shadow-md min-w-[28px] min-h-[28px] ${sel ? 'selected bg-sunset-700 text-white z-20' : 'bg-ocean-700 text-white z-10'}`,
+          className: `map-pin absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-full text-xs font-extrabold border-2 border-white shadow-md ${sel ? 'selected bg-sunset-700 text-white z-20' : 'bg-ocean-700 text-white z-10'}`,
           style: { left: `${pos.x}%`, top: `${pos.y}%` },
           'aria-label': `${idx + 1}. ${p.name}`,
           onClick: () => {
@@ -324,7 +413,11 @@ export function renderPlanner(container) {
         el('button', { type: 'button', className: 'px-2.5 h-9 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800', text: '초기화', onClick: () => applyZoom(1) })
       ]) : el('span', { className: 'text-[11px] font-bold text-slate-600', text: '오프라인 시 자동 전환' })
     ]),
-    mapViewport
+    mapViewport,
+    (st.mapMode === 'illust' && hasApproximatePin) ? el('p', {
+      className: 'px-3.5 py-2 bg-amber-50 border-t border-amber-200 text-[11px] font-semibold text-amber-950 break-keep',
+      text: "※ 직접 추가했거나 다른 일차에서 가져온 장소는 근사 위치로 표시됩니다. 정확한 위치는 '실제 지도' 탭에서 확인하세요."
+    }) : null
   ]);
 
   // Selected spot detail card (null-safe reviews!)

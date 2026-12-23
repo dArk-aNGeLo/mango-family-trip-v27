@@ -139,14 +139,14 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
         !st.seniorMode ? el('button', {
           id: 'headerShareBtn',
           type: 'button',
-          className: 'hidden sm:inline-flex items-center px-3 py-2 rounded-xl bg-sunset-700 hover:bg-sunset-800 text-white text-xs font-extrabold min-h-[42px]',
+          className: 'hidden sm:inline-flex items-center px-3 py-2 rounded-xl bg-sunset-700 hover:bg-sunset-800 text-white text-xs font-extrabold min-h-[42px] shrink-0 whitespace-nowrap',
           text: '🔗 공유',
           onClick: openShareModal
         }) : null,
         el('button', {
           id: 'seniorModeToggleBtn',
           type: 'button',
-          className: `px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold min-h-[42px] shadow-sm transition ${st.seniorMode ? 'bg-ocean-700 hover:bg-ocean-800 text-white' : 'bg-slate-900 hover:bg-slate-800 text-white'}`,
+          className: `px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold min-h-[42px] shrink-0 whitespace-nowrap shadow-sm transition ${st.seniorMode ? 'bg-ocean-700 hover:bg-ocean-800 text-white' : 'bg-slate-900 hover:bg-slate-800 text-white'}`,
           text: st.seniorMode ? '🔍 기본 화면' : '👴 큰글씨',
           onClick: onToggleSenior
         }),
@@ -154,8 +154,8 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
           type: 'button',
           'aria-label': '가족 암호 다시 잠그기',
           title: '가족 암호 로그아웃',
-          className: 'hidden md:inline-flex items-center px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold min-h-[42px]',
-          text: '🚪',
+          className: 'hidden md:inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-extrabold min-h-[42px] shrink-0 whitespace-nowrap',
+          text: '🔒 잠금',
           onClick: () => {
             lockVault('family_logout');
             lockFamilyAndForget();
@@ -164,29 +164,35 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
         }) : null
       ])
     ]),
-    !st.seniorMode ? el('nav', {
-      id: 'mainNav',
-      role: 'tablist',
-      'aria-label': '메인 메뉴',
-      className: 'flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5'
-    }, NAV_TABS.map(tab => {
-      const active = st.activeTab === tab.id;
-      return el('button', {
-        type: 'button',
-        role: 'tab',
-        'aria-selected': active ? 'true' : 'false',
-        dataset: { tab: tab.id },
-        className: `nav-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap min-h-[40px] transition ${active ? 'bg-ocean-700 text-white shadow-sm' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'}`,
-        onClick: () => onSelectTab(tab.id)
-      }, [
-        tab.label,
-        tab.badgeId ? el('span', {
-          id: tab.badgeId,
-          className: 'ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-white/90 text-slate-800 font-extrabold',
-          text: '0/0'
-        }) : null
-      ]);
-    })) : null
+    !st.seniorMode ? el('div', { className: 'relative' }, [
+      el('nav', {
+        id: 'mainNav',
+        role: 'tablist',
+        'aria-label': '메인 메뉴',
+        className: 'flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-6 lg:pr-0 lg:flex-wrap lg:overflow-visible'
+      }, NAV_TABS.map(tab => {
+        const active = st.activeTab === tab.id;
+        return el('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': active ? 'true' : 'false',
+          dataset: { tab: tab.id },
+          className: `nav-btn px-3 lg:px-2.5 py-2 lg:py-1.5 rounded-xl text-xs sm:text-sm lg:text-xs font-extrabold whitespace-nowrap min-h-[40px] lg:min-h-[36px] shrink-0 transition ${active ? 'bg-ocean-700 text-white shadow-sm' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'}`,
+          onClick: () => onSelectTab(tab.id)
+        }, [
+          tab.label,
+          tab.badgeId ? el('span', {
+            id: tab.badgeId,
+            className: 'ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-white/90 text-slate-800 font-extrabold',
+            text: '0/0'
+          }) : null
+        ]);
+      })),
+      el('div', {
+        'aria-hidden': 'true',
+        className: 'pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-white/95 to-transparent lg:hidden'
+      })
+    ]) : null
   ]);
 
   headerEl.append(kakaoBanner || '', installBanner || '', storageWarn || '', topBar);

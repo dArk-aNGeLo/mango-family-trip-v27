@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseGoogleMapsUrl, safeUrl } from '../../season4/js/core/dom.js';
+import { resolveIllustratedPinPos } from '../../season4/js/features/planner.js';
 
 test('parseGoogleMapsUrl parses full URLs, !3d!4d, @lat,lng, short links, and raw coords', () => {
   const r1 = parseGoogleMapsUrl('https://www.google.com/maps/place/Kingkong+Mart/@10.1296,103.9819,17z/data=!3m1!4b1!4m6!3d10.129612!4d103.981945');
@@ -34,4 +35,29 @@ test('parseGoogleMapsUrl and safeUrl reject dangerous schemes and non-Google dom
   assert.equal(safeUrl('javascript:alert(1)'), '#');
   assert.equal(safeUrl('http://qr.kakao.com/talk/abc'), '#');
   assert.equal(safeUrl('https://qr.kakao.com/talk/abc'), 'https://qr.kakao.com/talk/abc');
+});
+
+test('resolveIllustratedPinPos honors per-day mapPos, IDW GPS interpolation, and region centroid', () => {
+  const allPlaces = {
+    pqc_airport: { id: 'pqc_airport', region: '중부', lat: 10.1698, lng: 103.9931, mapPos: { '1': [36, 24], '6': [63, 27] } },
+    ara_hotel: { id: 'ara_hotel', region: '소나시', lat: 10.128, lng: 103.981, mapPos: { '1': [56, 70], '2': [35, 19] } }
+  };
+
+  // Tier 1: exact per-day mapPos differs by day
+  const d1 = resolveIllustratedPinPos(allPlaces.pqc_airport, 1, 0, 2, allPlaces);
+  assert.deepEqual(d1, { x: 36, y: 24, approximate: false });
+  const d6 = resolveIllustratedPinPos(allPlaces.pqc_airport, 6, 1, 2, allPlaces);
+  assert.deepEqual(d6, { x: 63, y: 27, approximate: false });
+
+  // Tier 2a: custom place near Sonasea snaps close to ara_hotel on Day 1 via IDW GPS
+  const customNearSonasea = { id: 'custom1', region: '소나시', lat: 10.129, lng: 103.9815 };
+  const interp = resolveIllustratedPinPos(customNearSonasea, 1, 0, 3, allPlaces);
+  assert.equal(interp.approximate, true);
+  assert.ok(Math.abs(interp.x - 56) < 3, `Expected x near 56, got ${interp.x}`);
+  assert.ok(Math.abs(interp.y - 70) < 3, `Expected y near 70, got ${interp.y}`);
+
+  // Tier 2b: region centroid fallback when GPS is missing
+  const noGps = { id: 'custom2', region: '소나시' };
+  const reg = resolveIllustratedPinPos(noGps, 1, 0, 3, allPlaces);
+  assert.deepEqual(reg, { x: 56, y: 70, approximate: true });
 });

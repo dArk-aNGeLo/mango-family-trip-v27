@@ -166,20 +166,22 @@ export function renderCards(container, navigateTab) {
   let cardBody = null;
   if (st.cardIndex === 0) {
     // Card 0: Trip Overview (ZERO budget figures!)
-    cardBody = el('div', { className: 'space-y-4' }, [
-      el('div', { className: 'relative overflow-hidden bg-slate-900' }, [
+    cardBody = el('div', { className: 'space-y-0' }, [
+      el('div', { className: 'overflow-hidden bg-slate-900' }, [
         el('img', {
           src: './assets/banner.jpg',
           alt: '망고패밀리가 떴다 시즌4 푸꾸옥 남부',
           className: 'w-full aspect-[16/9] object-cover block'
-        }),
-        el('div', { className: 'absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/50 to-transparent p-5 text-white' }, [
-          el('span', { className: 'inline-block px-2.5 py-0.5 rounded-full bg-sunset-700 text-xs font-extrabold mb-1.5', text: 'SEASON 4 · 푸꾸옥 남부' }),
-          el('h2', { className: 'text-xl sm:text-2xl font-extrabold leading-tight', text: '망고패밀리가 떴다 시즌4' }),
-          el('p', { className: 'text-xs sm:text-sm text-slate-100 mt-0.5', text: family.tripMeta?.dates || '' })
-        ])
+        })
       ]),
-      el('div', { className: 'p-5 space-y-4' }, [
+      el('div', { className: 'px-5 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100' }, [
+        el('div', { className: 'space-y-1 min-w-0' }, [
+          el('span', { className: 'inline-block px-2.5 py-0.5 rounded-full bg-sunset-700 text-white text-xs font-extrabold', text: 'SEASON 4 · 푸꾸옥 남부' }),
+          el('h2', { className: 'text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight', text: '망고패밀리가 떴다 시즌4' })
+        ]),
+        el('p', { className: 'text-xs sm:text-sm font-bold text-ocean-800', text: family.tripMeta?.dates || '' })
+      ]),
+      el('div', { className: 'px-5 pb-5 pt-3 space-y-4' }, [
         el('div', { className: 'grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-center' }, [
           el('div', { className: 'rounded-2xl bg-ocean-50 border border-ocean-200 p-3' }, [
             el('div', { className: 'text-[11px] font-bold text-ocean-800', text: '일정' }),
