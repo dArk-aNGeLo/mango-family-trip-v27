@@ -262,3 +262,19 @@ export function sanitizePlainObject(obj) {
   }
   return clean;
 }
+
+export function scrollPageToTop() {
+  if (typeof window === 'undefined') return;
+  const apply = () => {
+    try { window.scrollTo({ top: 0, left: 0, behavior: 'auto' }); } catch { try { window.scrollTo(0, 0); } catch {} }
+    try { if (document.documentElement) document.documentElement.scrollTop = 0; } catch {}
+    try { if (document.body) document.body.scrollTop = 0; } catch {}
+  };
+  apply();
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => {
+      apply();
+      window.requestAnimationFrame(apply);
+    });
+  }
+}

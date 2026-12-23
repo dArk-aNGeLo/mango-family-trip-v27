@@ -3,7 +3,7 @@
  * Service Worker registration (window.isSecureContext), and session/tab lifecycle.
  */
 
-import { el, clear } from './core/dom.js';
+import { el, clear, scrollPageToTop } from './core/dom.js';
 import { createLocalStorageStateAdapter, createLocalEncryptedVaultAdapter } from './adapters/local-storage.js';
 import { createStaticJsonNoticeAdapter } from './adapters/static-notice.js';
 import { initStore, getState, setFamilyData, setNoticeFeed, persistState, subscribe } from './state/store.js';
@@ -96,7 +96,7 @@ function switchTab(tabId) {
   } else if (tabId === 'budget') {
     renderBudgetAdmin(getPanel('budget'), rerenderPriceSensitiveTabs);
   }
-  window.scrollTo({ top: 0, behavior: 'auto' });
+  scrollPageToTop();
 }
 
 function applySeniorVisibility() {
@@ -127,6 +127,7 @@ function applySeniorVisibility() {
     switchTab(st.activeTab || 'cards');
   }
   syncHeaderHeightVar();
+  scrollPageToTop();
 }
 
 function toggleSeniorMode() {

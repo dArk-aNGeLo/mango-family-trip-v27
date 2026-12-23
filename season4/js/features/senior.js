@@ -7,7 +7,7 @@
  * - One-tap Vietnamese driver address cards
  */
 
-import { el, clear, safeEmergencyTel } from '../core/dom.js';
+import { el, clear, safeEmergencyTel, scrollPageToTop } from '../core/dom.js';
 import { fmtKrw } from '../core/format.js';
 import { vndToKrwInt } from '../core/accounting.js';
 import { getTripDayIndex } from '../core/trip-time.js';
@@ -47,6 +47,7 @@ export function renderSeniorView(container) {
       onClick: () => {
         st.seniorTab = t.id;
         renderSeniorView(container);
+        scrollPageToTop();
       }
     }))
   );
@@ -68,6 +69,7 @@ export function renderSeniorView(container) {
           onClick: () => {
             st.activeDay = dn;
             renderSeniorView(container);
+            scrollPageToTop();
           }
         }, [
           el('div', { text: `${dn}일차${todayIdx === dn ? ' (오늘)' : ''}` }),

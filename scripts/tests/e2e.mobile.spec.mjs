@@ -183,6 +183,33 @@ async function run() {
     await page.click('#noticesModal button:has-text("모두 확인 완료")');
     await page.waitForTimeout(150);
 
+    // Card News scroll-to-top assertions (Next -> Day 2 chip -> Prev -> back to Summary)
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(80);
+    const yBeforeNext = await page.evaluate(() => window.scrollY);
+    if (!USE_FIXTURE) assert(yBeforeNext > 50, `Expected Card 0 scrollable before Next, got scrollY=${yBeforeNext}`);
+    await page.click('#cardNextBtn');
+    await page.waitForTimeout(150);
+    const yAfterNext = await page.evaluate(() => window.scrollY);
+    assert(yAfterNext === 0, `Expected scrollY===0 after #cardNextBtn, got ${yAfterNext}`);
+
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(80);
+    await page.click('#cardNewsStickyBar button[data-card-idx="2"]');
+    await page.waitForTimeout(150);
+    const yAfterChip = await page.evaluate(() => window.scrollY);
+    assert(yAfterChip === 0, `Expected scrollY===0 after Day 2 chip, got ${yAfterChip}`);
+
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(80);
+    await page.click('#cardPrevBtn');
+    await page.waitForTimeout(150);
+    const yAfterPrev = await page.evaluate(() => window.scrollY);
+    assert(yAfterPrev === 0, `Expected scrollY===0 after #cardPrevBtn, got ${yAfterPrev}`);
+
+    await page.click('#cardNewsStickyBar button[data-card-idx="0"]');
+    await page.waitForTimeout(120);
+
     // Preview Day 3 & verify today highlight banner
     await page.selectOption('#previewDaySelect', '3');
     await page.waitForSelector('#todayHighlightBanner');
@@ -384,6 +411,11 @@ async function run() {
     const seniorTxt = await page.innerText('#seniorView');
     assert(!seniorTxt.includes('010-3587') && !seniorTxt.includes('3,468,200') && !seniorTxt.includes('8,334,022'), 'Senior mode leaked personal phone or budget');
     await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '07_senior_mode.png') });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(80);
+    await page.click('#seniorView button:has-text("2일차")');
+    await page.waitForTimeout(150);
+    assert((await page.evaluate(() => window.scrollY)) === 0, 'Senior mode day switch did not scroll to top');
 
     // Confirm SW registered & test Offline reload + Offline real-map auto-fallback
     const swReady = await page.evaluate(async () => {

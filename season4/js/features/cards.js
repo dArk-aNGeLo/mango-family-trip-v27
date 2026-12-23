@@ -8,7 +8,7 @@
  * - ZERO plaintext budget amounts on Card 0!
  */
 
-import { el, clear, safeUrl } from '../core/dom.js';
+import { el, clear, safeUrl, scrollPageToTop } from '../core/dom.js';
 import { getTripDayIndex, getNextUpcomingEvent } from '../core/trip-time.js';
 import { getFamilyData, getState, getEffectiveCardDay, getPlace } from '../state/store.js';
 import { openAlarmModal } from './alarms.js';
@@ -50,6 +50,14 @@ export function renderCards(container, navigateTab) {
   if (st.cardIndex < 0) st.cardIndex = 0;
   if (st.cardIndex > maxIdx) st.cardIndex = maxIdx;
 
+  const goToCard = (nextIdx, shouldScroll = true) => {
+    const clamped = Math.max(0, Math.min(maxIdx, Number(nextIdx) || 0));
+    st.cardIndex = clamped;
+    if (clamped >= 1 && clamped <= 6) st.activeDay = clamped;
+    renderCards(container, navigateTab);
+    if (shouldScroll) scrollPageToTop();
+  };
+
   const actualTripDay = getTripDayIndex();
   const effDay = getEffectiveCardDay();
 
@@ -61,9 +69,7 @@ export function renderCards(container, navigateTab) {
     onChange: (e) => {
       const val = Number(e.target.value) || 0;
       st.previewDay = val;
-      st.cardIndex = val;
-      if (val >= 1 && val <= 6) st.activeDay = val;
-      renderCards(container, navigateTab);
+      goToCard(val, true);
     }
   }, [
     el('option', { value: '0', text: '미리보기 끄기 (기본)', selected: st.previewDay === 0 }),
@@ -94,10 +100,7 @@ export function renderCards(container, navigateTab) {
         type: 'button',
         className: 'px-3 py-2 rounded-xl bg-white text-ocean-900 text-xs font-extrabold min-h-[40px] shrink-0',
         text: '이 일차 카드 보기',
-        onClick: () => {
-          st.cardIndex = effDay;
-          renderCards(container, navigateTab);
-        }
+        onClick: () => goToCard(effDay, true)
       })
     ]);
   }
@@ -136,26 +139,24 @@ export function renderCards(container, navigateTab) {
   ]);
 
   // Sticky chip bar under header
+  const chipScroller = el('div', { className: 'flex gap-1.5 overflow-x-auto no-scrollbar' },
+    labels.map((lbl, idx) => {
+      const active = idx === st.cardIndex;
+      return el('button', {
+        type: 'button',
+        dataset: { cardIdx: String(idx) },
+        className: `px-3 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap min-h-[40px] shrink-0 transition-colors ${active ? 'bg-ocean-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`,
+        text: lbl,
+        onClick: () => goToCard(idx, true)
+      });
+    })
+  );
+
   const chipRow = el('div', {
     id: 'cardNewsStickyBar',
     className: 'sticky sticky-under-header z-30 bg-white/95 backdrop-blur rounded-2xl p-2.5 border border-slate-200 shadow-md flex items-center justify-between gap-2'
   }, [
-    el('div', { className: 'flex gap-1.5 overflow-x-auto no-scrollbar' },
-      labels.map((lbl, idx) => {
-        const active = idx === st.cardIndex;
-        return el('button', {
-          type: 'button',
-          dataset: { cardIdx: String(idx) },
-          className: `px-3 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap min-h-[40px] transition-colors ${active ? 'bg-ocean-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`,
-          text: lbl,
-          onClick: () => {
-            st.cardIndex = idx;
-            if (idx >= 1 && idx <= 6) st.activeDay = idx;
-            renderCards(container, navigateTab);
-          }
-        });
-      })
-    ),
+    chipScroller,
     el('span', {
       className: 'text-xs font-extrabold text-ocean-900 bg-ocean-50 border border-ocean-200 px-2.5 py-1 rounded-full shrink-0 tabular-nums',
       text: `${st.cardIndex + 1} / ${labels.length}`
@@ -202,11 +203,7 @@ export function renderCards(container, navigateTab) {
             return el('button', {
               type: 'button',
               className: 'w-full text-left flex items-center justify-between gap-2 p-3 rounded-2xl bg-slate-50 hover:bg-ocean-50 border border-slate-200 transition min-h-[48px]',
-              onClick: () => {
-                st.cardIndex = d;
-                st.activeDay = d;
-                renderCards(container, navigateTab);
-              }
+              onClick: () => goToCard(d, true)
             }, [
               el('div', { className: 'min-w-0 flex-1' }, [
                 el('div', { className: 'text-xs font-extrabold text-ocean-800', text: dm?.label || `Day ${d}` }),
@@ -360,23 +357,20 @@ export function renderCards(container, navigateTab) {
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       const next = dx < 0 ? st.cardIndex + 1 : st.cardIndex - 1;
       if (next >= 0 && next <= maxIdx) {
-        st.cardIndex = next;
-        renderCards(container, navigateTab);
+        goToCard(next, true);
       }
     }
   }, { passive: true });
 
   const navBar = el('div', { className: 'flex items-center justify-between gap-2 mt-3' }, [
     el('button', {
+      id: 'cardPrevBtn',
       type: 'button',
       disabled: st.cardIndex === 0,
       className: 'px-4 py-3 rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-40 border border-slate-200 shadow-sm text-sm font-extrabold text-slate-800 min-h-[48px]',
       text: '◀ 이전',
       onClick: () => {
-        if (st.cardIndex > 0) {
-          st.cardIndex -= 1;
-          renderCards(container, navigateTab);
-        }
+        if (st.cardIndex > 0) goToCard(st.cardIndex - 1, true);
       }
     }),
     el('div', { className: 'flex items-center gap-1' },
@@ -384,24 +378,19 @@ export function renderCards(container, navigateTab) {
         type: 'button',
         'aria-label': `${labels[idx]} 이동`,
         className: `p-2 flex items-center justify-center min-w-[24px] min-h-[36px]`,
-        onClick: () => {
-          st.cardIndex = idx;
-          renderCards(container, navigateTab);
-        }
+        onClick: () => goToCard(idx, true)
       }, [
         el('span', { className: `block rounded-full transition-all ${idx === st.cardIndex ? 'w-5 h-2.5 bg-ocean-700' : 'w-2 h-2 bg-slate-300'}` })
       ]))
     ),
     el('button', {
+      id: 'cardNextBtn',
       type: 'button',
       disabled: st.cardIndex === maxIdx,
       className: 'px-4 py-3 rounded-2xl bg-ocean-700 hover:bg-ocean-800 disabled:opacity-40 text-white shadow-sm text-sm font-extrabold min-h-[48px]',
       text: '다음 ▶',
       onClick: () => {
-        if (st.cardIndex < maxIdx) {
-          st.cardIndex += 1;
-          renderCards(container, navigateTab);
-        }
+        if (st.cardIndex < maxIdx) goToCard(st.cardIndex + 1, true);
       }
     })
   ]);
@@ -412,4 +401,14 @@ export function renderCards(container, navigateTab) {
     chipRow,
     el('div', { className: 'max-w-2xl mx-auto w-full' }, [viewport, navBar])
   );
+
+  // Center active day chip horizontally without affecting vertical scroll
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => {
+      const activeBtn = chipScroller.querySelector(`button[data-card-idx="${st.cardIndex}"]`);
+      if (!activeBtn) return;
+      const targetLeft = activeBtn.offsetLeft - (chipScroller.clientWidth - activeBtn.offsetWidth) / 2;
+      chipScroller.scrollLeft = Math.max(0, targetLeft);
+    });
+  }
 }
