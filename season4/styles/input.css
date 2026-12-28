@@ -31,6 +31,16 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2.5px solid #0369a1;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-panel { animation: none; }
+  .ht-map-stage, .ht-pin-btn, .map-pin { transition: none; }
+}
+
 .sticky-under-header {
   top: var(--header-h, 104px);
 }

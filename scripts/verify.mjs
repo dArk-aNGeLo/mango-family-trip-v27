@@ -169,7 +169,6 @@ function layer2() {
 
   for (const f of scanFiles) {
     const r = rel(f);
-    if (r === 'season4/js/adapters/github-publish.js') continue; // contains preflight regex listing PNR patterns
     const txt = fs.readFileSync(f, 'utf8');
     for (const [label, re] of checks) {
       if (re.test(txt)) fail('L2', `${label} detected in ${r}`);

@@ -53,7 +53,21 @@ export function copyText(text, label = '내용') {
   }
 }
 
+const activeModalCleanups = new Map();
+const activeModalPrevFocus = new Map();
+
 export function openModal(modalId, contentNode, onClose = null) {
+  const prevCleanup = activeModalCleanups.get(modalId);
+  if (typeof prevCleanup === 'function') {
+    prevCleanup();
+    activeModalCleanups.delete(modalId);
+  } else {
+    const prevEl = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    activeModalPrevFocus.set(modalId, prevEl);
+  }
+
   let backdrop = document.getElementById(modalId);
   if (!backdrop) {
     backdrop = el('div', {
@@ -70,10 +84,15 @@ export function openModal(modalId, contentNode, onClose = null) {
   backdrop.classList.add('flex');
 
   const close = () => {
+    const cleanup = activeModalCleanups.get(modalId);
+    if (typeof cleanup === 'function') cleanup();
+    activeModalCleanups.delete(modalId);
+    const prevFocus = activeModalPrevFocus.get(modalId) || null;
+    activeModalPrevFocus.delete(modalId);
     backdrop.classList.add('hidden');
     backdrop.classList.remove('flex');
     clear(backdrop);
-    document.removeEventListener('keydown', onKey);
+    try { prevFocus?.focus?.(); } catch {}
     if (typeof onClose === 'function') onClose();
   };
 
@@ -84,6 +103,7 @@ export function openModal(modalId, contentNode, onClose = null) {
   backdrop.onclick = (e) => {
     if (e.target === backdrop) close();
   };
+  activeModalCleanups.set(modalId, () => document.removeEventListener('keydown', onKey));
   document.addEventListener('keydown', onKey);
   return close;
 }

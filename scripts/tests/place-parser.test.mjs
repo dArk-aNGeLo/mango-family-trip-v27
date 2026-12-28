@@ -93,3 +93,55 @@ test('sanitizeNoticeFeed and validatePublishPayload sanitize official plan and b
   });
   assert.equal(badPhone.ok, false);
 });
+
+test('Sec #2: parseGoogleMapsUrl rejects non-/maps Google paths and accepts official /maps paths', () => {
+  assert.equal(parseGoogleMapsUrl('https://www.google.com/url?q=https://evil.example').ok, false);
+  assert.equal(parseGoogleMapsUrl('https://google.co.kr/search?q=maps').ok, false);
+  assert.equal(parseGoogleMapsUrl('https://goo.gl/evil123').ok, false);
+
+  assert.equal(parseGoogleMapsUrl('https://www.google.com/maps/place/Test/@10.1,103.9,15z').ok, true);
+  assert.equal(parseGoogleMapsUrl('https://google.co.kr/maps/@10.1,103.9,15z').ok, true);
+  assert.equal(parseGoogleMapsUrl('https://goo.gl/maps/abc123').ok, true);
+  assert.equal(parseGoogleMapsUrl('https://maps.google.com/?q=10.1,103.9').ok, true);
+  assert.equal(parseGoogleMapsUrl('https://maps.app.goo.gl/abcDEF123').ok, true);
+});
+
+test('Sec #3: sanitizeNoticeFeed validates addedPlaces id, day allowlist, lat/lng range, and clamps x/y', () => {
+  const cleaned = sanitizeNoticeFeed({
+    version: 'v27',
+    addedPlaces: [
+      { id: 'bad id!', name: '거부됨', mapUrl: 'https://maps.app.goo.gl/bad' },
+      { id: 'place_ok_1', name: '경계테스트', day: '99', lat: 999, lng: -999, x: -20, y: 150, mapUrl: 'https://www.google.com/maps/search/?api=1&query=10.12,103.98' }
+    ]
+  });
+  assert.equal(cleaned.addedPlaces.length, 1);
+  assert.equal(cleaned.addedPlaces[0].id, 'place_ok_1');
+  assert.equal(cleaned.addedPlaces[0].day, '0');
+  assert.equal(cleaned.addedPlaces[0].lat, 10.12);
+  assert.equal(cleaned.addedPlaces[0].lng, 103.98);
+  assert.equal(cleaned.addedPlaces[0].x, 0);
+  assert.equal(cleaned.addedPlaces[0].y, 100);
+});
+
+test('Sec #1: validatePublishPayload blocks generic secrets, intl phones, emails, and extraBlockedTerms', () => {
+  const base = {
+    version: 'v27',
+    notices: [{ id: 'notice-20261227-01', title: '안내', body: '정상 공지입니다.', date: '2026-12-27', priority: 'normal', active: true }],
+    addedPlaces: []
+  };
+  assert.equal(validatePublishPayload(base).ok, true);
+
+  for (const body of [
+    '키 sk-1234567890abcdefghij',
+    '문의 test@example.com',
+    '번호 +84-912-345-678',
+    '예약번호 TESTPNR99 입니다'
+  ]) {
+    const res = validatePublishPayload(
+      { ...base, notices: [{ ...base.notices[0], body }] },
+      { extraBlockedTerms: ['TESTPNR99'] }
+    );
+    assert.equal(res.ok, false, `Expected blocked payload for: ${body}`);
+  }
+});
+

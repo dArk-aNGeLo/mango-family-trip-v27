@@ -108,7 +108,7 @@ export function renderCards(container, navigateTab) {
 
   // Quick utility bar (ICS alarm, Place adder [admin only], Driver card, Preview dropdown)
   const quickBar = el('div', {
-    className: 'bg-white rounded-2xl p-3 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2'
+    className: 'bg-white rounded-2xl p-2.5 sm:p-3 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2'
   }, [
     el('div', { className: 'flex flex-wrap gap-1.5' }, [
       el('button', {
@@ -140,7 +140,7 @@ export function renderCards(container, navigateTab) {
   ]);
 
   // Sticky chip bar under header
-  const chipScroller = el('div', { className: 'flex gap-1.5 overflow-x-auto no-scrollbar' },
+  const chipScroller = el('div', { className: 'flex gap-1.5 overflow-x-auto no-scrollbar pr-5 lg:pr-0' },
     labels.map((lbl, idx) => {
       const active = idx === st.cardIndex;
       return el('button', {
@@ -153,11 +153,19 @@ export function renderCards(container, navigateTab) {
     })
   );
 
+  const chipScrollerWrap = el('div', { className: 'relative min-w-0 flex-1' }, [
+    chipScroller,
+    el('div', {
+      'aria-hidden': 'true',
+      className: 'lg:hidden pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-white/95 via-white/70 to-transparent'
+    })
+  ]);
+
   const chipRow = el('div', {
     id: 'cardNewsStickyBar',
     className: 'sticky sticky-under-header z-30 bg-white/95 backdrop-blur rounded-2xl p-2.5 border border-slate-200 shadow-md flex items-center justify-between gap-2'
   }, [
-    chipScroller,
+    chipScrollerWrap,
     el('span', {
       className: 'text-xs font-extrabold text-ocean-900 bg-ocean-50 border border-ocean-200 px-2.5 py-1 rounded-full shrink-0 tabular-nums',
       text: `${st.cardIndex + 1} / ${labels.length}`
@@ -267,7 +275,7 @@ export function renderCards(container, navigateTab) {
                     el('span', { className: 'text-xs font-extrabold tabular-nums', text: `${style.icon} ${it.time || ''}` })
                   ]),
                   el('div', { className: 'text-sm font-extrabold text-slate-900 break-keep', text: it.title }),
-                  it.sub ? el('div', { className: 'text-xs text-slate-700 leading-relaxed break-keep', text: it.sub }) : null
+                  it.sub ? el('div', { className: 'text-sm text-slate-700 leading-relaxed break-keep', text: it.sub }) : null
                 ]);
               })
             )
@@ -374,7 +382,7 @@ export function renderCards(container, navigateTab) {
         if (st.cardIndex > 0) goToCard(st.cardIndex - 1, true);
       }
     }),
-    el('div', { className: 'flex items-center gap-1' },
+    el('div', { className: 'hidden sm:flex items-center gap-1' },
       labels.map((_, idx) => el('button', {
         type: 'button',
         'aria-label': `${labels[idx]} 이동`,

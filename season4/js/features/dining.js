@@ -66,7 +66,18 @@ export function renderDining(container) {
       el('div', {
         className: 'px-3.5 py-2 rounded-xl bg-sunset-50 border border-sunset-200 text-xs font-extrabold text-sunset-800 tabular-nums',
         text: `선택 메뉴: ${grandQty}개 · ${fmtKrw(vndToKrwInt(grandVnd, st.rate))}`
-      })
+      }),
+      grandQty > 0 ? el('button', {
+        id: 'diningResetOrdersBtn',
+        type: 'button',
+        className: 'px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold min-h-[40px]',
+        text: '초기화',
+        onClick: () => {
+          st.menuOrders = {};
+          persistState();
+          renderDining(container);
+        }
+      }) : null
     ])
   ]);
 
@@ -105,21 +116,21 @@ export function renderDining(container) {
             el('div', { className: 'text-xs text-slate-600 mt-0.5', text: `🕒 ${p.hours || '현지 확인'}${p.rating ? ` · ★${p.rating}` : ''}${p.reviews ? ` (${p.reviews.toLocaleString('ko-KR')})` : ''}` })
           ])
         ]),
-        p.familyFit ? el('p', { className: 'text-xs text-slate-700 leading-relaxed break-keep', text: p.familyFit }) : null,
+        p.familyFit ? el('p', { className: 'text-sm text-slate-700 leading-relaxed break-keep', text: p.familyFit }) : null,
         Array.isArray(p.menus) && p.menus.length ? el('div', { className: 'space-y-2 border-t border-slate-100 pt-2.5' },
           p.menus.map(m => {
             const qty = st.menuOrders[m.id] || 0;
             const krw = vndToKrwInt(m.vnd, st.rate);
             return el('div', { className: 'flex items-center justify-between gap-2 bg-slate-50 rounded-xl p-2.5 border border-slate-200' }, [
               el('div', { className: 'min-w-0 flex-1' }, [
-                el('div', { className: 'text-xs font-bold text-slate-900 break-keep', text: m.name }),
-                el('div', { className: 'text-[11px] text-slate-600 tabular-nums', text: `${fmtVnd(m.vnd, '동')} (약 ${fmtKrw(krw)})` })
+                el('div', { className: 'text-sm font-bold text-slate-900 break-keep', text: m.name }),
+                el('div', { className: 'text-xs text-slate-600 tabular-nums', text: `${fmtVnd(m.vnd, '동')} (약 ${fmtKrw(krw)})` })
               ]),
               el('div', { className: 'flex items-center gap-1.5 shrink-0' }, [
                 el('button', {
                   type: 'button',
                   'aria-label': `${m.name} 수량 감소`,
-                  className: 'w-9 h-9 rounded-lg bg-white border border-slate-300 font-extrabold text-slate-800 flex items-center justify-center',
+                  className: 'w-11 h-11 rounded-xl text-base bg-white border border-slate-300 font-extrabold text-slate-800 flex items-center justify-center',
                   text: '−',
                   onClick: () => {
                     st.menuOrders[m.id] = Math.max(0, (st.menuOrders[m.id] || 0) - 1);
@@ -132,7 +143,7 @@ export function renderDining(container) {
                 el('button', {
                   type: 'button',
                   'aria-label': `${m.name} 수량 증가`,
-                  className: 'w-9 h-9 rounded-lg bg-ocean-700 text-white font-extrabold flex items-center justify-center',
+                  className: 'w-11 h-11 rounded-xl text-base bg-ocean-700 text-white font-extrabold flex items-center justify-center',
                   text: '+',
                   onClick: () => {
                     st.menuOrders[m.id] = Math.min(99, (st.menuOrders[m.id] || 0) + 1);

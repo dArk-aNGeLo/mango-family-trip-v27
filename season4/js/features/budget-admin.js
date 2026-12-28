@@ -45,6 +45,7 @@ import {
 import { reencryptFamilyEnvelope } from '../state/family-session.js';
 import {
   getState,
+  getFamilyData,
   getNoticeFeed,
   setNoticeFeed,
   getActivePlan,
@@ -56,6 +57,37 @@ import { createGitHubPublishAdapter, validatePublishPayload } from '../adapters/
 import { copyText, showToast } from './ui-helpers.js';
 
 const githubPublisher = createGitHubPublishAdapter();
+const DAY_TO_TRIP_DATE = {
+  '1일차': '2027-02-14',
+  '2일차': '2027-02-15',
+  '3일차': '2027-02-16',
+  '4일차': '2027-02-17',
+  '5일차': '2027-02-18',
+  '6일차': '2027-02-19'
+};
+
+function collectSensitiveBookingTerms(snap) {
+  const terms = new Set();
+  const addTokens = (raw) => {
+    const str = String(raw ?? '').trim();
+    if (!str) return;
+    for (const part of str.split(/[/,\s·]+/)) {
+      const tok = part.trim();
+      if (tok.length < 5) continue;
+      if (/\d/.test(tok) || /^[A-Z0-9-]{5,}$/.test(tok)) {
+        terms.add(tok);
+      }
+    }
+  };
+  const family = getFamilyData();
+  if (family) {
+    for (const f of family.flights || []) addTokens(f?.copyCode);
+    for (const a of family.accomData || []) addTokens(a?.code);
+    for (const v of family.vehicleData || []) addTokens(v?.code);
+  }
+  for (const fx of snap?.fixedItems || []) addTokens(fx?.ref);
+  return [...terms];
+}
 
 function triggerDownload(content, fileName, mimeType) {
   const blob = new Blob([content], { type: mimeType });
@@ -491,6 +523,7 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
             }
             const res = await addExpenseRecord({
               day: expDaySel.value,
+              date: DAY_TO_TRIP_DATE[expDaySel.value] || '2027-02-15',
               category: expCatSel.value,
               paymentMethod: expMethodSel.value,
               currency: expCurSel.value,
@@ -553,11 +586,14 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
     type: 'password',
     autocomplete: 'off',
     spellcheck: 'false',
-    value: getRamPat() || '',
-    placeholder: 'github_pat_... (RAM 세션 전용 · 저장 안됨)',
+    value: '',
+    placeholder: getRamPat() ? '세션에 토큰 보관 중 (변경 시에만 재입력)' : 'github_pat_... (RAM 세션 전용 · 저장 안됨)',
     className: 'flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-slate-300 text-base sm:text-xs min-h-[44px]'
   });
-  patInp.addEventListener('change', () => setRamPat(patInp.value));
+  patInp.addEventListener('change', () => {
+    const val = patInp.value.trim();
+    if (val) setRamPat(val);
+  });
 
   const buildFeedPayload = () => {
     const curFeed = getNoticeFeed();
@@ -567,7 +603,13 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
     if (title && body) {
       const today = new Date().toISOString().slice(0, 10);
       const ymd = today.replaceAll('-', '');
-      const seq = String(notices.length + 1).padStart(2, '0');
+      const dayRe = new RegExp(`^notice-${ymd}-(\\d+)$`);
+      let maxSeq = 0;
+      for (const n of notices) {
+        const m = String(n?.id || '').match(dayRe);
+        if (m) maxSeq = Math.max(maxSeq, Number(m[1]) || 0);
+      }
+      const seq = String(maxSeq + 1).padStart(2, '0');
       notices.unshift({
         id: `notice-${ymd}-${seq}`,
         title,
@@ -614,6 +656,50 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
     text: hasDraft ? '📝 미발행 일정/장소 변경 있음 — 발행 시 가족 전체에 반영' : '✅ 공식 일정·장소와 동기화됨'
   });
 
+  const publishBtn = el('button', {
+    type: 'button',
+    className: 'px-4 py-2 rounded-xl bg-sunset-700 hover:bg-sunset-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold min-h-[44px]',
+    text: '🚀 GitHub 1클릭 발행',
+    onClick: async () => {
+      if (publishBtn.disabled) return;
+      const typed = patInp.value.trim();
+      const token = typed || getRamPat() || '';
+      if (typed) {
+        setRamPat(typed);
+        patInp.value = '';
+        patInp.placeholder = '세션에 토큰 보관 중 (변경 시에만 재입력)';
+      }
+      const payload = buildFeedPayload();
+      const extraBlockedTerms = collectSensitiveBookingTerms(snap);
+      publishBtn.disabled = true;
+      publishBtn.textContent = '⏳ 발행 중...';
+      try {
+        const res = await githubPublisher.publishFeed(
+          token,
+          payload,
+          'chore: update season4 notices, plan & shared places',
+          { extraBlockedTerms }
+        );
+        if (res.ok) {
+          setNoticeFeed(payload);
+          clearAdminDraftAfterPublish();
+          noticeTitleInp.value = '';
+          noticeBodyInp.value = '';
+          renderBudgetAdmin(container, onVisibilityChanged);
+          if (typeof onVisibilityChanged === 'function') onVisibilityChanged();
+          showToast('GitHub season4/data.json 발행 완료! 잠시 후 가족 앱에 반영됩니다.', 5000);
+        } else {
+          showToast(res.error || '발행 실패', 4500);
+        }
+      } finally {
+        if (publishBtn.isConnected) {
+          publishBtn.disabled = false;
+          publishBtn.textContent = '🚀 GitHub 1클릭 발행';
+        }
+      }
+    }
+  });
+
   const publishCard = el('section', { className: 'bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3' }, [
     el('div', { className: 'flex flex-wrap items-center justify-between gap-2' }, [
       el('h3', { className: 'text-base font-extrabold text-slate-900', text: '📢 공지 · 공식 일정 · 추가 장소 data.json 발행 도구' }),
@@ -632,7 +718,7 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
         className: 'px-3.5 py-2 rounded-xl bg-ocean-700 text-white text-xs font-extrabold min-h-[42px]',
         text: '🧩 JSON 생성 미리보기',
         onClick: () => {
-          const check = validatePublishPayload(buildFeedPayload());
+          const check = validatePublishPayload(buildFeedPayload(), { extraBlockedTerms: collectSensitiveBookingTerms(snap) });
           if (!check.ok) { showToast(check.error, 4500); return; }
           noticeJsonArea.value = check.serialized;
           showToast('스키마·보안 검증 통과 JSON을 생성했습니다.');
@@ -648,28 +734,7 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
     noticeJsonArea,
     el('div', { className: 'flex flex-wrap gap-2 pt-2 border-t border-slate-100' }, [
       patInp,
-      el('button', {
-        type: 'button',
-        className: 'px-4 py-2 rounded-xl bg-sunset-700 hover:bg-sunset-800 text-white text-xs font-extrabold min-h-[44px]',
-        text: '🚀 GitHub 1클릭 발행',
-        onClick: async () => {
-          const token = patInp.value.trim();
-          setRamPat(token);
-          const payload = buildFeedPayload();
-          const res = await githubPublisher.publishFeed(token, payload, 'chore: update season4 notices, plan & shared places');
-          if (res.ok) {
-            setNoticeFeed(payload);
-            clearAdminDraftAfterPublish();
-            noticeTitleInp.value = '';
-            noticeBodyInp.value = '';
-            renderBudgetAdmin(container, onVisibilityChanged);
-            if (typeof onVisibilityChanged === 'function') onVisibilityChanged();
-            showToast('GitHub season4/data.json 발행 완료! 잠시 후 가족 앱에 반영됩니다.', 5000);
-          } else {
-            showToast(res.error || '발행 실패', 4500);
-          }
-        }
-      })
+      publishBtn
     ])
   ]);
 

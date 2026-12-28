@@ -10,6 +10,8 @@ import { getFamilyData, getState, updateRate } from '../state/store.js';
 import { getPriceVisibility, getRevealedPrice } from '../state/vault-session.js';
 import { copyText } from './ui-helpers.js';
 
+let lastCalcVnd = 100000;
+
 export function renderHome(container) {
   const family = getFamilyData();
   if (!container || !family) return;
@@ -105,14 +107,14 @@ export function renderHome(container) {
     id: 'vndInput',
     type: 'text',
     inputmode: 'numeric',
-    value: (100000).toLocaleString('ko-KR'),
+    value: lastCalcVnd.toLocaleString('ko-KR'),
     className: 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-extrabold text-slate-900 tabular-nums min-h-[46px]'
   });
   const krwInput = el('input', {
     id: 'krwInput',
     type: 'text',
     inputmode: 'numeric',
-    value: vndToKrwInt(100000, st.rate).toLocaleString('ko-KR'),
+    value: vndToKrwInt(lastCalcVnd, st.rate).toLocaleString('ko-KR'),
     className: 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-extrabold text-sunset-700 tabular-nums min-h-[46px]'
   });
   const rateInput = el('input', {
@@ -125,11 +127,14 @@ export function renderHome(container) {
 
   const syncFromVnd = () => {
     const vnd = Math.max(0, Number(vndInput.value.replace(/[^0-9]/g, '')) || 0);
+    lastCalcVnd = vnd;
     krwInput.value = vndToKrwInt(vnd, st.rate).toLocaleString('ko-KR');
   };
   const syncFromKrw = () => {
     const krw = Math.max(0, Number(krwInput.value.replace(/[^0-9]/g, '')) || 0);
-    vndInput.value = krwToVndInt(krw, st.rate).toLocaleString('ko-KR');
+    const vnd = krwToVndInt(krw, st.rate);
+    lastCalcVnd = vnd;
+    vndInput.value = vnd.toLocaleString('ko-KR');
   };
 
   vndInput.addEventListener('input', syncFromVnd);

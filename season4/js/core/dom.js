@@ -198,6 +198,14 @@ export function parseGoogleMapsUrl(rawInput) {
   if (!GMAPS_ALLOWED_HOSTS.has(host)) {
     return { ok: false, kind: 'invalid', url: '', lat: null, lng: null, inferredName: '', inPhuQuoc: false, error: '구글맵 공식 도메인(maps.app.goo.gl, google.com/maps 등)만 입력할 수 있습니다.' };
   }
+  const pathCheck = parsed.pathname || '';
+  if ((host === 'google.com' || host === 'www.google.com' || host === 'google.co.kr' || host === 'www.google.co.kr') &&
+      !(pathCheck === '/maps' || pathCheck.startsWith('/maps/'))) {
+    return { ok: false, kind: 'invalid', url: '', lat: null, lng: null, inferredName: '', inPhuQuoc: false, error: '구글맵 공식 경로(maps.app.goo.gl, google.com/maps/...)만 입력할 수 있습니다.' };
+  }
+  if (host === 'goo.gl' && !pathCheck.startsWith('/maps/')) {
+    return { ok: false, kind: 'invalid', url: '', lat: null, lng: null, inferredName: '', inPhuQuoc: false, error: '구글맵 공식 경로(maps.app.goo.gl, google.com/maps/...)만 입력할 수 있습니다.' };
+  }
 
   // Infer name from text before URL if multiline/share text was pasted
   let inferredName = '';

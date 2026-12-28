@@ -9,6 +9,17 @@ import { parseGoogleMapsUrl } from '../core/dom.js';
 export const ALLOWED_NOTICE_PRIORITIES = new Set(['normal', 'info', 'urgent']);
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 const PLAN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const ALLOWED_DAYS = new Set(['0', '1', '2', '3', '4', '5', '6']);
+
+function validRangeNum(val, min, max, fallback) {
+  const n = Number(val);
+  return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+}
+
+function clampNum(val, min, max, fallback) {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
 
 export function sanitizePlanObject(rawPlan) {
   if (!rawPlan || typeof rawPlan !== 'object' || Array.isArray(rawPlan)) return null;
@@ -62,23 +73,25 @@ export function sanitizeNoticeFeed(raw) {
       if (!p || typeof p !== 'object') continue;
       const id = String(p.id || '').trim().slice(0, 64);
       const name = String(p.name || '').trim().slice(0, 80);
-      if (!id || !name || FORBIDDEN_IDS.has(id)) continue;
+      if (!PLAN_ID_RE.test(id) || !name || FORBIDDEN_IDS.has(id)) continue;
       const parsed = parseGoogleMapsUrl(p.mapUrl || '');
       if (!parsed.ok) continue;
+      const rawDay = String(p.day ?? '0').trim();
+      const day = ALLOWED_DAYS.has(rawDay) ? rawDay : '0';
       addedPlaces.push({
         id,
         name,
         cat: String(p.cat || '기타').slice(0, 20),
         region: String(p.region || '기타').slice(0, 20),
-        day: String(p.day ?? '0').slice(0, 2),
+        day,
         hours: String(p.hours || '').slice(0, 80),
         familyFit: String(p.familyFit || '').slice(0, 200),
         tip: String(p.tip || '').slice(0, 200),
         mapUrl: parsed.url,
-        lat: Number.isFinite(Number(p.lat)) ? Number(p.lat) : parsed.lat,
-        lng: Number.isFinite(Number(p.lng)) ? Number(p.lng) : parsed.lng,
-        x: Number.isFinite(Number(p.x)) ? Number(p.x) : 50,
-        y: Number.isFinite(Number(p.y)) ? Number(p.y) : 50,
+        lat: validRangeNum(p.lat, -90, 90, parsed.lat),
+        lng: validRangeNum(p.lng, -180, 180, parsed.lng),
+        x: clampNum(p.x, 0, 100, 50),
+        y: clampNum(p.y, 0, 100, 50),
         isSharedAdded: true
       });
     }

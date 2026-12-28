@@ -21,6 +21,7 @@ let tileLayer = null;
 let tileErrorTimes = [];
 let tileLoadedCount = 0;
 let showPinLabels = true;
+let offlineBannerMsg = '';
 
 function clamp(n, min, max) {
   return Math.min(max, Math.max(min, n));
@@ -193,7 +194,10 @@ function mountRealMap(mapHost, stops, onFallbackOffline, onSelectSpot) {
     { attribution: 'Tiles © Esri', maxZoom: 18 }
   );
 
-  tileLayer.on('tileload', () => { tileLoadedCount += 1; });
+  tileLayer.on('tileload', () => {
+    if (tileLoadedCount === 0) offlineBannerMsg = '';
+    tileLoadedCount += 1;
+  });
   tileLayer.on('tileerror', () => {
     const now = Date.now();
     tileErrorTimes = tileErrorTimes.filter(t => now - t < 3000);
@@ -251,7 +255,6 @@ export function renderPlanner(container) {
   destroyLeaflet();
   clear(container);
 
-  let offlineBannerMsg = '';
   const bannerSlot = el('div', { id: 'plannerOfflineNotice' });
 
   const showOfflineBanner = (msg) => {
@@ -399,7 +402,7 @@ export function renderPlanner(container) {
           type: 'button',
           className: `px-3 py-1.5 rounded-lg text-xs font-extrabold min-h-[36px] ${st.mapMode === 'illust' ? 'bg-white text-ocean-900 shadow-sm' : 'text-slate-700'}`,
           text: '🎨 일러스트',
-          onClick: () => { st.mapMode = 'illust'; renderPlanner(container); }
+          onClick: () => { offlineBannerMsg = ''; st.mapMode = 'illust'; renderPlanner(container); }
         }),
         el('button', {
           type: 'button',
@@ -411,6 +414,7 @@ export function renderPlanner(container) {
               showOfflineBanner('오프라인 상태: 일러스트 지도로 자동 유지합니다.');
               return;
             }
+            offlineBannerMsg = '';
             st.mapMode = 'real';
             renderPlanner(container);
           }

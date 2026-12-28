@@ -12,7 +12,8 @@ import { sanitizeNoticeFeed } from './static-notice.js';
 
 const CONTENTS_API_URL = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/contents/${GITHUB_DATA_PATH}`;
 const MAX_FEED_BYTES = 32 * 1024;
-const PREFLIGHT_SECRET_RE = /\b(?:01[016789][-\s.]?\d{3,4}[-\s.]?\d{4}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z\-_]{20,}|HDBNPH|HA2636185310|2F89D5204E|1774463478|1066905|068202039F|ET2FRS|EXP-\d{8}-\d{8})\b/;
+const PREFLIGHT_SECRET_RE = /(?:\b(?:01[016789][-\s.]?\d{3,4}[-\s.]?\d{4}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z\-_]{20,}|sk-[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|EXP-\d{8}-\d{8})\b|(?:^|[^A-Za-z0-9])(?:\+|00)\d{1,3}[\s.-]?\d{2,4}[\s.-]?\d{3,4}[\s.-]?\d{3,4}(?![A-Za-z0-9])|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/;
+const PUBLISH_TIMEOUT_MS = 10_000;
 
 export function validatePatFormat(pat) {
   const token = String(pat ?? '').trim();
@@ -26,7 +27,7 @@ export function validatePatFormat(pat) {
   return { ok: true, token };
 }
 
-export function validatePublishPayload(payload) {
+export function validatePublishPayload(payload, opts = {}) {
   const cleaned = sanitizeNoticeFeed(payload);
   const serialized = JSON.stringify({
     version: cleaned.version || 'v27',
@@ -41,9 +42,29 @@ export function validatePublishPayload(payload) {
     return { ok: false, error: 'data.json 크기가 32KB 상한을 초과했습니다.' };
   }
   if (PREFLIGHT_SECRET_RE.test(serialized)) {
-    return { ok: false, error: '보안 차단: 공지/장소 내용에 개인 전화번호, 예약번호 또는 토큰 패턴이 감지되었습니다.' };
+    return { ok: false, error: '보안 차단: 공지/장소 내용에 개인 전화번호, 이메일, 예약번호 또는 토큰 패턴이 감지되었습니다.' };
+  }
+  const extraTerms = Array.isArray(opts?.extraBlockedTerms) ? opts.extraBlockedTerms : [];
+  if (extraTerms.length > 0) {
+    const lowerSerialized = serialized.toLowerCase();
+    for (const rawTerm of extraTerms) {
+      const term = String(rawTerm ?? '').trim();
+      if (term.length >= 5 && lowerSerialized.includes(term.toLowerCase())) {
+        return { ok: false, error: '보안 차단: 공지/장소 내용에 가족 예약번호 또는 민감정보가 감지되었습니다.' };
+      }
+    }
   }
   return { ok: true, serialized, data: JSON.parse(serialized) };
+}
+
+async function fetchWithTimeout(url, options, timeoutMs = PUBLISH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function mapHttpError(status) {
@@ -55,12 +76,17 @@ function mapHttpError(status) {
 }
 
 export function createGitHubPublishAdapter() {
+  let inFlight = false;
   return {
-    async publishFeed(pat, payload, commitMessage = 'chore: update season4 notices, plan & shared places') {
+    async publishFeed(pat, payload, commitMessage = 'chore: update season4 notices, plan & shared places', opts = {}) {
+      if (inFlight) {
+        return { ok: false, error: '이미 발행을 진행 중입니다. 잠시만 기다려 주세요.' };
+      }
+
       const tokenCheck = validatePatFormat(pat);
       if (!tokenCheck.ok) return { ok: false, error: tokenCheck.error };
 
-      const payloadCheck = validatePublishPayload(payload);
+      const payloadCheck = validatePublishPayload(payload, opts);
       if (!payloadCheck.ok) return { ok: false, error: payloadCheck.error };
 
       const headers = {
@@ -75,9 +101,10 @@ export function createGitHubPublishAdapter() {
         referrerPolicy: 'no-referrer'
       };
 
+      inFlight = true;
       try {
         // 1) Fetch current file SHA (required for update)
-        const getRes = await fetch(`${CONTENTS_API_URL}?ref=main`, {
+        const getRes = await fetchWithTimeout(`${CONTENTS_API_URL}?ref=main`, {
           method: 'GET',
           headers,
           ...fetchOpts
@@ -92,7 +119,7 @@ export function createGitHubPublishAdapter() {
         const contentB64 = bytesToBase64(new TextEncoder().encode(payloadCheck.serialized + '\n'));
         const safeMsg = String(commitMessage || 'chore: update season4 data.json').slice(0, 100);
 
-        const putRes = await fetch(CONTENTS_API_URL, {
+        const putRes = await fetchWithTimeout(CONTENTS_API_URL, {
           method: 'PUT',
           headers: { ...headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -113,8 +140,13 @@ export function createGitHubPublishAdapter() {
           sha: putJson?.content?.sha || '',
           url: putJson?.commit?.html_url || ''
         };
-      } catch {
+      } catch (err) {
+        if (err?.name === 'AbortError') {
+          return { ok: false, error: 'GitHub 응답 시간이 초과(10초)되었습니다. 잠시 후 다시 시도하거나 JSON 복사를 이용해 주세요.' };
+        }
         return { ok: false, error: '네트워크 오류로 GitHub 발행에 실패했습니다. JSON 복사로 수동 반영해 주세요.' };
+      } finally {
+        inFlight = false;
       }
     }
   };
