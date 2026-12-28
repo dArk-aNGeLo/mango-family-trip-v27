@@ -244,6 +244,66 @@ async function run() {
     const day2CardTxt = await page.innerText('#panel-cards');
     assert(day2CardTxt.includes('지도 플래너에서 보기') && !day2CardTxt.includes('지도 플래너에서 편집'), 'Locked Day 2 card must show read-only planner button label');
 
+    // v28 Check 1: Dual Clock Bar + 1-page Card Detail view + Next/Back + Day Memo persistence
+    assert(await page.locator('#dualClockBar').isVisible(), 'Dual clock bar missing');
+    assert((await page.locator('#dualClockVn').innerText()).includes(':'), 'dualClockVn time invalid');
+    await page.locator('#panel-cards button[data-card-item-idx="0"]').click();
+    await page.waitForSelector('#cardDetailView:not(.hidden)');
+    const detailNextBtn = page.locator('#cardDetailNextBtn');
+    if (await detailNextBtn.count() && !(await detailNextBtn.isDisabled())) {
+      await detailNextBtn.click();
+      await page.waitForTimeout(100);
+    }
+    await page.click('#cardDetailBackBtn');
+    await page.waitForSelector('#cardDetailView', { state: 'hidden' });
+    assert(await page.locator('#panel-cards.active').isVisible(), 'Did not return to Card News after closing detail');
+
+    // v28 Check 2: Per-day personal memo persists
+    await page.fill('#cardDayMemoInput', 'v28 메모 테스트');
+    await page.waitForTimeout(100);
+    const savedMemo = await page.evaluate(() => JSON.parse(localStorage.getItem('mango_s4_state_v27') || '{}').dayMemos?.['2']);
+    assert(savedMemo === 'v28 메모 테스트', `Expected saved day 2 memo, got ${savedMemo}`);
+
+    // v28 Check 3: Settings Hub (URL copy, offline SVG QR, team profile)
+    await page.click('#headerSettingsBtn');
+    await page.waitForSelector('#settingsModal');
+    const normUrl = await page.locator('#settingsNormalUrl').inputValue();
+    assert(normUrl.includes('/season4/'), `Unexpected normal URL: ${normUrl}`);
+    assert((await page.locator('#settingsQrContainer svg path').count()) >= 1, 'Offline QR SVG path missing');
+    await page.click('#settingsModal button[data-team-opt="busan"]');
+    await page.waitForTimeout(100);
+    await page.click('#settingsModal button:has-text("닫기")');
+
+    // v28 Check 4: Global Quick Search -> opens 1-page detail card
+    await page.click('#headerSearchBtn');
+    await page.waitForSelector('#searchModal');
+    await page.fill('#globalSearchInput', '껌디디');
+    await page.waitForTimeout(120);
+    await page.locator('#searchResultsBox button:has-text("껌디디")').first().click();
+    await page.waitForSelector('#cardDetailView:not(.hidden)');
+    await page.click('#cardDetailBackBtn');
+    await page.waitForSelector('#cardDetailView', { state: 'hidden' });
+
+    // v28 Check 5: Offline Vietnamese Phrasebook + Flashcard
+    await page.click('#cardPhraseBtn');
+    await page.waitForSelector('#phrasebookModal');
+    await page.locator('#phrasebookModal button[data-phrase-cat="restaurant"]').waitFor();
+    await page.locator('#phrasebookModal button:has-text("크게")').first().click();
+    await page.waitForSelector('#phraseFlashModal [lang="vi"]');
+    await page.click('#phraseFlashModal button:has-text("목록으로")');
+    await page.waitForSelector('#phrasebookModal');
+    await page.click('#phrasebookModal button:has-text("닫기")');
+
+    // v28 Check 6: Personal custom checklist item add & delete
+    await page.click('button[data-tab="checklist"]');
+    await page.fill('#customCheckInput', '부모님 돋보기');
+    await page.click('#customCheckAddBtn');
+    await page.waitForTimeout(100);
+    assert((await page.innerText('#panel-checklist')).includes('부모님 돋보기'), 'Custom checklist item missing');
+    await page.click('#panel-checklist button[aria-label="부모님 돋보기 삭제"]');
+    await page.waitForTimeout(100);
+    assert(!(await page.innerText('#panel-checklist')).includes('부모님 돋보기'), 'Custom checklist item not deleted');
+
     await page.click('button[data-tab="planner"]');
     await page.waitForSelector('#plannerReadOnlyBadge');
     assert((await page.locator('#plannerAddPlaceBtn').count()) === 0, 'plannerAddPlaceBtn must be hidden while locked');
@@ -475,6 +535,11 @@ async function run() {
     await page.click('#seniorView button:has-text("2일차")');
     await page.waitForTimeout(150);
     assert((await page.evaluate(() => window.scrollY)) === 0, 'Senior mode day switch did not scroll to top');
+    await page.locator('#seniorView button[data-senior-item-idx="0"]').click();
+    await page.waitForSelector('#cardDetailView:not(.hidden)');
+    await page.click('#cardDetailBackBtn');
+    await page.waitForSelector('#cardDetailView', { state: 'hidden' });
+    assert(await page.locator('#seniorView:not(.hidden)').isVisible(), 'Did not return to Senior View after closing detail');
 
     // Confirm SW registered & test Offline reload + Offline real-map auto-fallback
     const swReady = await page.evaluate(async () => {

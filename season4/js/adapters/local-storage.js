@@ -31,7 +31,13 @@ export function getDefaultPublicState() {
     seniorMode: false,
     readNoticeIds: [],
     activeDay: 1,
-    soundAlertEnabled: false
+    soundAlertEnabled: false,
+    teamProfile: 'all',
+    fontScale: 'normal',
+    defaultMapMode: 'illust',
+    showPinLabels: true,
+    customChecklist: [],
+    dayMemos: {}
   };
 }
 
@@ -122,6 +128,42 @@ function pickPublicFields(raw) {
   const ad = Math.floor(Number(safe.activeDay));
   out.activeDay = (ad >= 1 && ad <= 6) ? ad : 1;
   out.soundAlertEnabled = safe.soundAlertEnabled === true;
+
+  const allowedTeams = new Set(['all', 'busan', 'seoul']);
+  out.teamProfile = allowedTeams.has(safe.teamProfile) ? safe.teamProfile : 'all';
+  out.fontScale = safe.fontScale === 'large' ? 'large' : 'normal';
+  out.defaultMapMode = safe.defaultMapMode === 'real' ? 'real' : 'illust';
+  out.showPinLabels = safe.showPinLabels !== false;
+
+  if (Array.isArray(safe.customChecklist)) {
+    const cleaned = [];
+    const seenIds = new Set();
+    for (const rawItem of safe.customChecklist.slice(0, 30)) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
+      const id = String(rawItem.id || '').trim();
+      const text = String(rawItem.text || '').trim().slice(0, 100);
+      if (!/^u_[A-Za-z0-9_-]{2,32}$/.test(id) || !text || seenIds.has(id)) continue;
+      seenIds.add(id);
+      cleaned.push({
+        id,
+        text,
+        team: allowedTeams.has(rawItem.team) ? rawItem.team : 'all'
+      });
+    }
+    out.customChecklist = cleaned;
+  }
+
+  if (safe.dayMemos && typeof safe.dayMemos === 'object' && !Array.isArray(safe.dayMemos)) {
+    const memos = {};
+    for (let d = 1; d <= 6; d++) {
+      const k = String(d);
+      if (typeof safe.dayMemos[k] === 'string') {
+        const txt = safe.dayMemos[k].trim().slice(0, 600);
+        if (txt) memos[k] = txt;
+      }
+    }
+    out.dayMemos = memos;
+  }
 
   // Explicitly NEVER carry over budgetItems, expenses, priceVisibility, or PAT
   return out;

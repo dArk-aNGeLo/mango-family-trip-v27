@@ -20,7 +20,6 @@ let leafletPolyline = null;
 let tileLayer = null;
 let tileErrorTimes = [];
 let tileLoadedCount = 0;
-let showPinLabels = true;
 let offlineBannerMsg = '';
 
 function clamp(n, min, max) {
@@ -340,7 +339,7 @@ export function renderPlanner(container) {
     const rawPositions = stops.map((p, i) => resolveIllustratedPinPos(p, day, i, stops.length, allPlacesMap));
     const pinPositions = deconflictPinPositions(rawPositions);
     hasApproximatePin = pinPositions.some((pos) => pos.approximate);
-    mapStage.classList.toggle('planner-labels-hidden', !showPinLabels);
+    mapStage.classList.toggle('planner-labels-hidden', !st.showPinLabels);
 
     const svg = svgEl('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', className: 'absolute inset-0 w-full h-full pointer-events-none' });
     if (stops.length > 1) {
@@ -425,9 +424,10 @@ export function renderPlanner(container) {
           id: 'plannerLabelToggleBtn',
           type: 'button',
           className: 'px-2.5 h-9 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800 whitespace-nowrap',
-          text: showPinLabels ? '🏷️ 라벨 숨기기' : '🏷️ 라벨 보이기',
+          text: st.showPinLabels ? '🏷️ 라벨 숨기기' : '🏷️ 라벨 보이기',
           onClick: () => {
-            showPinLabels = !showPinLabels;
+            st.showPinLabels = !st.showPinLabels;
+            persistState();
             renderPlanner(container);
           }
         }),

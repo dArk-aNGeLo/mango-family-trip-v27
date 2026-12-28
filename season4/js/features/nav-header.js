@@ -1,5 +1,6 @@
 /**
  * Layer 4 Header, Tab Navigation, PWA Install Prompt UX, and Kakao In-App Banner.
+ * Slim mobile header with [🔍] · [🔔] · [👴 큰글씨] · [⚙️], desktop preserves [🔒 잠금].
  */
 
 import { el, clear } from '../core/dom.js';
@@ -8,7 +9,8 @@ import { getState, getFamilyData, emit } from '../state/store.js';
 import { isVaultUnlocked, lockVault } from '../state/vault-session.js';
 import { lockFamilyAndForget } from '../state/family-session.js';
 import { openNoticesModal, updateNoticeBadge } from './notices.js';
-import { openShareModal } from './share.js';
+import { openSettingsModal } from './settings.js';
+import { openSearchModal } from './search.js';
 import { openDriverCard } from './driver-card.js';
 import { openModal, showToast } from './ui-helpers.js';
 import { buildKakaoBanner } from './family-gate.js';
@@ -51,7 +53,7 @@ function isIos() {
   return /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
-function openInstallGuideModal() {
+export function openInstallGuideModal() {
   let closeFn = null;
   const ios = isIos();
   const dialog = el('div', {
@@ -74,13 +76,47 @@ function openInstallGuideModal() {
   closeFn = openModal('installGuideModal', dialog);
 }
 
-export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLocked) {
+export async function triggerPwaInstall(onAfterPrompt) {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    try { await deferredInstallPrompt.userChoice; } catch {}
+    deferredInstallPrompt = null;
+    if (typeof onAfterPrompt === 'function') onAfterPrompt();
+  } else {
+    openInstallGuideModal();
+  }
+}
+
+export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLocked, extraHandlers = {}) {
   if (!headerEl) return;
   clear(headerEl);
 
+  const { onRefreshFeed, onOpenDetail } = extraHandlers || {};
   const st = getState();
   const dday = getDDayStatus();
   const kakaoBanner = buildKakaoBanner();
+
+  const handleInstall = () => triggerPwaInstall(() => {
+    renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLocked, extraHandlers);
+  });
+
+  const handleOpenSearch = () => openSearchModal({
+    onOpenScheduleItem: (ctx) => onOpenDetail && onOpenDetail(ctx),
+    onOpenPlace: (ctx) => onOpenDetail && onOpenDetail(ctx),
+    onNavigateTab: (tabId) => {
+      if (st.seniorMode && typeof onToggleSenior === 'function') onToggleSenior();
+      onSelectTab(tabId);
+    }
+  });
+
+  const handleOpenSettings = () => openSettingsModal({
+    onSelectTab,
+    onToggleSenior,
+    onFamilyLocked,
+    onRefreshFeed,
+    onInstallPwa: handleInstall,
+    canInstallPwa: Boolean(deferredInstallPrompt)
+  });
 
   const installBanner = (!isStandalone() && (deferredInstallPrompt || isIos()))
     ? el('div', {
@@ -92,16 +128,7 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
           type: 'button',
           className: 'px-3 py-1.5 rounded-lg bg-ocean-700 hover:bg-ocean-800 text-white text-xs font-extrabold shrink-0 min-h-[34px]',
           text: '앱 설치',
-          onClick: async () => {
-            if (deferredInstallPrompt) {
-              deferredInstallPrompt.prompt();
-              try { await deferredInstallPrompt.userChoice; } catch {}
-              deferredInstallPrompt = null;
-              renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLocked);
-            } else {
-              openInstallGuideModal();
-            }
-          }
+          onClick: handleInstall
         })
       ])
     : null;
@@ -113,28 +140,43 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
       })
     : null;
 
-  const topBar = el('div', { className: 'max-w-7xl mx-auto px-3 sm:px-4 pt-2.5 pb-2 space-y-2' }, [
-    el('div', { className: 'flex items-center justify-between gap-2' }, [
+  const teamTag = st.teamProfile === 'busan' ? ' · 부산팀' : (st.teamProfile === 'seoul' ? ' · 서울팀' : '');
+
+  const topBar = el('div', { className: 'max-w-7xl mx-auto px-2.5 sm:px-4 pt-2.5 pb-2 space-y-2' }, [
+    el('div', { className: 'flex items-center justify-between gap-1.5 sm:gap-2' }, [
       el('div', { className: 'flex items-center gap-2 min-w-0' }, [
-        el('img', { src: './assets/icon-192.png', alt: '망고', className: 'w-9 h-9 rounded-xl shadow-sm shrink-0' }),
+        el('img', { src: './assets/icon-192.png', alt: '망고', className: 'w-8 h-8 sm:w-9 sm:h-9 rounded-xl shadow-sm shrink-0' }),
         el('div', { className: 'min-w-0' }, [
-          el('h1', { className: 'text-sm sm:text-base font-extrabold text-slate-900 truncate', text: '망고패밀리 시즌4 · 푸꾸옥' }),
-          el('p', { className: 'text-[11px] text-slate-600 truncate', text: `27.02.14~20 · 10인 · ${dday.label}` })
+          el('h1', { className: 'text-xs sm:text-base font-extrabold text-slate-900 truncate', text: '망고패밀리 시즌4 · 푸꾸옥' }),
+          el('p', { className: 'text-[11px] text-slate-600 truncate', text: `27.02.14~20 · ${dday.label}${teamTag}` })
         ])
       ]),
-      el('div', { className: 'flex items-center gap-1.5 shrink-0' }, [
+      el('div', { className: 'flex items-center gap-1 sm:gap-1.5 shrink-0' }, [
         (!st.seniorMode && isVaultUnlocked()) ? el('button', {
           id: 'headerAdminBadge',
           type: 'button',
           title: '관리자 편집 모드 활성 (총무 예산·발행 탭 이동)',
-          className: 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold min-h-[42px] shrink-0 whitespace-nowrap',
-          text: '🛠️ 관리자',
+          className: 'inline-flex items-center gap-1 px-2 sm:px-2.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold min-h-[42px] shrink-0 whitespace-nowrap',
           onClick: () => onSelectTab('budget')
-        }) : null,
+        }, [
+          '🛠️',
+          el('span', { className: 'hidden sm:inline', text: '관리자' })
+        ]) : null,
+        el('button', {
+          id: 'headerSearchBtn',
+          type: 'button',
+          'aria-label': '통합 빠른 검색',
+          title: '통합 빠른 검색 (단축키 /)',
+          className: 'inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-extrabold min-h-[42px] min-w-[40px] sm:min-w-[42px] shrink-0 whitespace-nowrap',
+          onClick: handleOpenSearch
+        }, [
+          '🔍',
+          el('span', { className: 'hidden lg:inline', text: '검색' })
+        ]),
         el('button', {
           id: 'headerNoticeBtn',
           type: 'button',
-          className: 'relative px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-extrabold min-h-[42px] min-w-[44px] flex items-center justify-center',
+          className: 'relative px-2 sm:px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-extrabold min-h-[42px] min-w-[40px] sm:min-w-[42px] flex items-center justify-center shrink-0',
           'aria-label': '공지사항',
           onClick: () => openNoticesModal(false)
         }, [
@@ -145,26 +187,30 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
             text: '0'
           })
         ]),
-        !st.seniorMode ? el('button', {
-          id: 'headerShareBtn',
-          type: 'button',
-          className: 'hidden sm:inline-flex items-center px-3 py-2 rounded-xl bg-sunset-700 hover:bg-sunset-800 text-white text-xs font-extrabold min-h-[42px] shrink-0 whitespace-nowrap',
-          text: '🔗 공유',
-          onClick: openShareModal
-        }) : null,
         el('button', {
           id: 'seniorModeToggleBtn',
           type: 'button',
-          className: `px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold min-h-[42px] shrink-0 whitespace-nowrap shadow-sm transition ${st.seniorMode ? 'bg-ocean-700 hover:bg-ocean-800 text-white' : 'bg-slate-900 hover:bg-slate-800 text-white'}`,
-          text: st.seniorMode ? '🔍 기본 화면' : '👴 큰글씨',
+          className: `px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold min-h-[42px] shrink-0 whitespace-nowrap shadow-sm transition ${st.seniorMode ? 'bg-ocean-700 hover:bg-ocean-800 text-white' : 'bg-slate-900 hover:bg-slate-800 text-white'}`,
+          text: st.seniorMode ? '🔍 기본' : '👴 큰글씨',
           onClick: onToggleSenior
         }),
+        el('button', {
+          id: 'headerSettingsBtn',
+          type: 'button',
+          'aria-label': '설정 및 앱 주소 복사',
+          title: '설정 · 앱 주소 복사 · QR 초대',
+          className: 'inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-ocean-50 hover:bg-ocean-100 border border-ocean-200 text-ocean-900 text-xs font-extrabold min-h-[42px] min-w-[40px] sm:min-w-[42px] shrink-0 whitespace-nowrap',
+          onClick: handleOpenSettings
+        }, [
+          '⚙️',
+          el('span', { className: 'hidden sm:inline', text: '설정' })
+        ]),
         !st.seniorMode ? el('button', {
           id: 'headerLockBtn',
           type: 'button',
           'aria-label': '가족 암호 다시 잠그기',
           title: '가족 암호 로그아웃',
-          className: 'hidden md:inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-extrabold min-h-[42px] shrink-0 whitespace-nowrap',
+          className: 'hidden lg:inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-extrabold min-h-[42px] shrink-0 whitespace-nowrap',
           text: '🔒 잠금',
           onClick: () => {
             lockVault('family_logout');

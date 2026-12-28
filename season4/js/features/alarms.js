@@ -123,17 +123,23 @@ export function openAlarmModal() {
     }
   });
 
-  const makeTeamBtn = (team, title, sub, cls) => el('button', {
-    type: 'button',
-    className: `w-full text-left p-4 rounded-2xl border shadow-sm min-h-[56px] transition ${cls}`,
-    onClick: () => {
-      downloadIcsForTeam(team);
-      if (closeFn) closeFn();
-    }
-  }, [
-    el('div', { className: 'text-base font-extrabold', text: title }),
-    el('div', { className: 'text-xs opacity-90 mt-0.5', text: sub })
-  ]);
+  const makeTeamBtn = (team, title, sub, cls) => {
+    const isMyTeam = st.teamProfile === team && (team === 'busan' || team === 'seoul');
+    return el('button', {
+      type: 'button',
+      className: `w-full text-left p-4 rounded-2xl border shadow-sm min-h-[56px] transition ${cls} ${isMyTeam ? 'ring-2 ring-amber-300' : ''}`,
+      onClick: () => {
+        downloadIcsForTeam(team);
+        if (closeFn) closeFn();
+      }
+    }, [
+      el('div', { className: 'flex items-center justify-between gap-2' }, [
+        el('div', { className: 'text-base font-extrabold', text: title }),
+        isMyTeam ? el('span', { className: 'px-2 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[11px] font-black shrink-0', text: '★ 내 팀' }) : null
+      ]),
+      el('div', { className: 'text-xs opacity-90 mt-0.5', text: sub })
+    ]);
+  };
 
   const dialog = el('div', {
     className: 'w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[85dvh] overflow-y-auto'

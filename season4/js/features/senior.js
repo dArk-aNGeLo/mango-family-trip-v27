@@ -1,27 +1,37 @@
 /**
  * Senior Mode (70대 부모님 큰글씨) (A9, WCAG AAA >= 7:1, touch targets >= 48px):
  * - Single Source of Truth synced with CARD_SCHEDULES / accomData / notices
- * - Auto-opens today's day index (UTC+7)
+ * - Dual Clock bar (Phu Quoc ICT / Korea KST)
+ * - Clickable schedule cards -> 1-page large-text Detail Card view
+ * - One-tap Vietnamese Phrasebook & Driver Address cards
  * - ZERO budget exposure (auto-locks Treasurer Vault on entry)
  * - Personal phone button REMOVED (keeps only public emergency numbers)
- * - One-tap Vietnamese driver address cards
  */
 
 import { el, clear, safeEmergencyTel, scrollPageToTop } from '../core/dom.js';
 import { fmtKrw } from '../core/format.js';
 import { vndToKrwInt } from '../core/accounting.js';
-import { getTripDayIndex } from '../core/trip-time.js';
+import { getTripDayIndex, getDualClockInfo } from '../core/trip-time.js';
 import { getFamilyData, getState, getNoticeFeed } from '../state/store.js';
 import { openDriverCard } from './driver-card.js';
+import { openPhrasebookModal } from './phrases.js';
 import { PUBLIC_EMERGENCY_CONTACTS } from '../data/public-shell.js';
 
-export function renderSeniorView(container) {
+export function renderSeniorView(container, onOpenDetail) {
   const family = getFamilyData();
   if (!container || !family) return;
   clear(container);
 
   const st = getState();
   const r = st.rate || 5.07;
+  const clock = getDualClockInfo();
+
+  const clockBar = el('div', {
+    className: 'bg-slate-900 text-white rounded-3xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-lg font-black tabular-nums'
+  }, [
+    el('span', {}, ['🇻🇳 푸꾸옥 ', el('span', { id: 'seniorClockVn', className: 'text-amber-300', text: clock.vnTime })]),
+    el('span', {}, ['🇰🇷 한국 ', el('span', { id: 'seniorClockKr', className: 'text-white', text: clock.krTime })])
+  ]);
 
   // Large-text active urgent notice banner
   const urgentNotices = (getNoticeFeed().notices || []).filter(n => n.active && n.priority === 'urgent');
@@ -46,7 +56,7 @@ export function renderSeniorView(container) {
       text: t.label,
       onClick: () => {
         st.seniorTab = t.id;
-        renderSeniorView(container);
+        renderSeniorView(container, onOpenDetail);
         scrollPageToTop();
       }
     }))
@@ -58,6 +68,12 @@ export function renderSeniorView(container) {
     const day = (st.activeDay >= 1 && st.activeDay <= 6) ? st.activeDay : (todayIdx || 1);
     const meta = family.dayMaps?.[String(day)] || {};
     const slots = family.cardSchedules?.[String(day)] || [];
+    const flatItems = [];
+    for (const slot of slots) {
+      for (const it of slot.items || []) {
+        flatItems.push({ ...it, slotLabel: slot.slot || '' });
+      }
+    }
     const stays = family.accomData || [];
     const stay = day <= 1 ? stays[0] : (day <= 3 ? stays[1] : stays[2]) || stays[0];
 
@@ -68,7 +84,7 @@ export function renderSeniorView(container) {
           className: `py-3.5 px-2 rounded-2xl text-base font-extrabold min-h-[58px] transition ${dn === day ? 'bg-sunset-700 text-white shadow-md' : 'bg-white text-slate-900 border-2 border-slate-300'}`,
           onClick: () => {
             st.activeDay = dn;
-            renderSeniorView(container);
+            renderSeniorView(container, onOpenDetail);
             scrollPageToTop();
           }
         }, [
@@ -88,11 +104,23 @@ export function renderSeniorView(container) {
         }) : null
       ]),
       el('div', { className: 'space-y-3' },
-        slots.flatMap(slot => (slot.items || []).map(it => el('div', { className: 'bg-white rounded-3xl p-5 border-2 border-slate-200 shadow-sm space-y-1.5' }, [
-          el('div', { className: 'text-base font-extrabold text-ocean-800', text: `${slot.slot} · ${it.time || ''}` }),
+        flatItems.map((it, idx) => el('button', {
+          type: 'button',
+          dataset: { seniorItemIdx: String(idx) },
+          className: 'w-full text-left bg-white hover:bg-ocean-50 rounded-3xl p-5 border-2 border-slate-200 shadow-sm space-y-1.5 transition',
+          onClick: () => {
+            if (typeof onOpenDetail === 'function') {
+              onOpenDetail({ type: 'schedule', dayKey: String(day), flatIndex: idx, itemsList: flatItems, isSenior: true });
+            }
+          }
+        }, [
+          el('div', { className: 'flex items-center justify-between gap-2' }, [
+            el('div', { className: 'text-base font-extrabold text-ocean-800', text: `${it.slotLabel} · ${it.time || ''}` }),
+            el('span', { className: 'px-3 py-1 rounded-full bg-ocean-100 text-ocean-950 text-sm font-extrabold shrink-0', text: '자세히 보기 ›' })
+          ]),
           el('div', { className: 'text-xl font-black text-slate-900 leading-snug break-keep', text: it.title }),
           it.sub ? el('div', { className: 'text-lg text-slate-800 font-semibold leading-relaxed break-keep', text: it.sub }) : null
-        ])))
+        ]))
       )
     ]);
   } else if (st.seniorTab === 'flight') {
@@ -159,6 +187,12 @@ export function renderSeniorView(container) {
   } else {
     // Public emergency numbers ONLY (personal phone button removed per A9)
     body = el('div', { className: 'space-y-4' }, [
+      el('button', {
+        type: 'button',
+        className: 'w-full p-5 rounded-3xl bg-amber-100 hover:bg-amber-200 border-2 border-amber-500 text-slate-950 text-xl font-black min-h-[64px] shadow-sm',
+        text: '🗣️ 베트남어 회화 카드 (식당·약국·마사지)',
+        onClick: () => openPhrasebookModal('restaurant')
+      }),
       el('div', { className: 'bg-white rounded-3xl p-6 border-2 border-slate-900 shadow-sm space-y-3' }, [
         el('h2', { className: 'text-xl font-black text-slate-900', text: '🆘 공용 긴급 연락처' }),
         el('p', { className: 'text-base font-semibold text-slate-700 break-keep', text: '가족 통화는 휴대폰 기본 연락처나 카카오톡을 이용해 주세요.' }),
@@ -188,5 +222,5 @@ export function renderSeniorView(container) {
     ]);
   }
 
-  container.append(noticeBanner || '', tabBar, body);
+  container.append(clockBar, noticeBanner || '', tabBar, body);
 }

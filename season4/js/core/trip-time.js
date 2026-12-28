@@ -76,3 +76,66 @@ export function formatEventTimeBadge(ev) {
   if (!ev || typeof ev.displayTime !== 'string') return '';
   return ev.displayTime;
 }
+
+const KST_OFFSET_MS = 9 * 3600 * 1000;
+const KO_WEEKDAYS = Object.freeze(['일', '월', '화', '수', '목', '금', '토']);
+
+function formatTzClock(nowMs, offsetMs) {
+  const d = new Date(nowMs + offsetMs);
+  return {
+    time: `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`,
+    dateLabel: `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${KO_WEEKDAYS[d.getUTCDay()]})`
+  };
+}
+
+export function getDualClockInfo(nowMs = Date.now()) {
+  const vn = formatTzClock(nowMs, ICT_OFFSET_MS);
+  const kr = formatTzClock(nowMs, KST_OFFSET_MS);
+  return {
+    vnTime: vn.time,
+    krTime: kr.time,
+    vnDateLabel: vn.dateLabel,
+    krDateLabel: kr.dateLabel,
+    diffLabel: '한국 -2시간'
+  };
+}
+
+export function formatCountdownKorean(diffMs) {
+  if (!Number.isFinite(diffMs)) return '';
+  if (diffMs <= 0) return '진행 중';
+  if (diffMs < 60_000) return '1분 이내';
+  const totalMin = Math.ceil(diffMs / 60_000);
+  if (totalMin < 60) return `${totalMin}분 후`;
+  const totalHours = Math.floor(totalMin / 60);
+  const remMin = totalMin % 60;
+  if (totalHours < 24) return remMin > 0 ? `${totalHours}시간 ${remMin}분 후` : `${totalHours}시간 후`;
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0 ? `${days}일 ${remHours}시간 후` : `${days}일 후`;
+}
+
+export function getLiveScheduleStatus(alarmEvents = [], nowMs = Date.now(), filterDay = 0, teamProfile = 'all') {
+  const eligible = (alarmEvents || [])
+    .filter(ev => (!filterDay || ev.day === filterDay))
+    .filter(ev => (teamProfile === 'all' || !ev.team || ev.team === 'all' || ev.team === teamProfile))
+    .map(ev => {
+      const startMs = Date.parse(ev.startIso);
+      const parsedEnd = ev.endIso ? Date.parse(ev.endIso) : NaN;
+      const endMs = Number.isFinite(parsedEnd) && parsedEnd > startMs ? parsedEnd : startMs + 45 * 60_000;
+      return { ev, startMs, endMs };
+    })
+    .filter(x => Number.isFinite(x.startMs))
+    .sort((a, b) => a.startMs - b.startMs);
+
+  const currentHit = eligible.find(x => x.startMs <= nowMs && x.endMs > nowMs) || null;
+  const nextHit = eligible.find(x => x.startMs > nowMs) || null;
+  const diffMs = nextHit ? (nextHit.startMs - nowMs) : NaN;
+
+  return {
+    currentEv: currentHit ? currentHit.ev : null,
+    nextEv: nextHit ? nextHit.ev : null,
+    minsUntilNext: Number.isFinite(diffMs) ? Math.ceil(diffMs / 60_000) : null,
+    countdownLabel: Number.isFinite(diffMs) ? formatCountdownKorean(diffMs) : ''
+  };
+}
+

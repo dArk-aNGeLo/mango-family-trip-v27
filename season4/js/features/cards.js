@@ -1,31 +1,42 @@
 /**
  * Card News home tab (Summary + Day 1~6 + Tips) with:
+ * - Live Dual Clock (Phu Quoc ICT / Korea KST) & next-event countdown (team-aware)
+ * - Clickable schedule items & custom places -> 1-page magazine Card Detail View
  * - Auto-open today's schedule via getTripDayIndex() (UTC+7)
- * - Next upcoming event highlight banner
- * - Preview Day 1~6 dropdown simulator (for pre/post-trip testing)
+ * - Preview Day 1~6 dropdown simulator
  * - Safe touch swipe (|dx| > 50 && |dx| > |dy|*1.5, excluding 24px edges)
- * - Quick actions: .ics alarm, + add place, driver card
+ * - Quick actions: .ics alarm, Vietnamese phrasebook, + add place (admin), driver card
+ * - Per-day personal travel memo persisted strictly on this device
  * - ZERO plaintext budget amounts on Card 0!
  */
 
 import { el, clear, safeUrl, scrollPageToTop } from '../core/dom.js';
-import { getTripDayIndex, getNextUpcomingEvent } from '../core/trip-time.js';
-import { getFamilyData, getState, getEffectiveCardDay, getPlace, getActivePlan } from '../state/store.js';
+import { getTripDayIndex, getDualClockInfo, getLiveScheduleStatus } from '../core/trip-time.js';
+import {
+  getFamilyData,
+  getState,
+  getEffectiveCardDay,
+  getPlace,
+  getActivePlan,
+  setDayMemo
+} from '../state/store.js';
 import { isVaultUnlocked } from '../state/vault-session.js';
 import { openAlarmModal } from './alarms.js';
+import { openPhrasebookModal } from './phrases.js';
 import { openPlaceAdderModal } from './place-adder.js';
 import { openDriverCard } from './driver-card.js';
+import { copyText, showToast } from './ui-helpers.js';
 
 const KIND_STYLE = {
-  flight: { icon: '✈️', bg: 'bg-sky-50 border-sky-200 text-sky-900' },
-  van: { icon: '🚐', bg: 'bg-indigo-50 border-indigo-200 text-indigo-900' },
-  stay: { icon: '🏨', bg: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
-  meal: { icon: '🍽️', bg: 'bg-orange-50 border-orange-200 text-orange-900' },
-  shop: { icon: '🛍️', bg: 'bg-amber-50 border-amber-200 text-amber-900' },
-  spa: { icon: '💆', bg: 'bg-rose-50 border-rose-200 text-rose-900' },
-  cablecar: { icon: '🚡', bg: 'bg-cyan-50 border-cyan-200 text-cyan-900' },
-  show: { icon: '🎆', bg: 'bg-purple-50 border-purple-200 text-purple-900' },
-  activity: { icon: '🌴', bg: 'bg-teal-50 border-teal-200 text-teal-900' }
+  flight: { icon: '✈️', bg: 'bg-sky-50 border-sky-200 text-sky-900 hover:bg-sky-100/80' },
+  van: { icon: '🚐', bg: 'bg-indigo-50 border-indigo-200 text-indigo-900 hover:bg-indigo-100/80' },
+  stay: { icon: '🏨', bg: 'bg-emerald-50 border-emerald-200 text-emerald-900 hover:bg-emerald-100/80' },
+  meal: { icon: '🍽️', bg: 'bg-orange-50 border-orange-200 text-orange-900 hover:bg-orange-100/80' },
+  shop: { icon: '🛍️', bg: 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100/80' },
+  spa: { icon: '💆', bg: 'bg-rose-50 border-rose-200 text-rose-900 hover:bg-rose-100/80' },
+  cablecar: { icon: '🚡', bg: 'bg-cyan-50 border-cyan-200 text-cyan-900 hover:bg-cyan-100/80' },
+  show: { icon: '🎆', bg: 'bg-purple-50 border-purple-200 text-purple-900 hover:bg-purple-100/80' },
+  activity: { icon: '🌴', bg: 'bg-teal-50 border-teal-200 text-teal-900 hover:bg-teal-100/80' }
 };
 
 function openGmapsForDay(dayNum) {
@@ -39,7 +50,32 @@ function openGmapsForDay(dayNum) {
   window.open(safeUrl(url), '_blank', 'noopener,noreferrer');
 }
 
-export function renderCards(container, navigateTab) {
+function buildAllMemosText(family, st) {
+  const lines = ['📝 [망고패밀리가 떴다 시즌4 · 내 기기 여행 메모]'];
+  let count = 0;
+  for (let d = 1; d <= 6; d++) {
+    const dk = String(d);
+    const memo = String(st.dayMemos?.[dk] || '').trim();
+    if (!memo) continue;
+    count += 1;
+    const label = family?.dayMaps?.[dk]?.label || `Day ${d}`;
+    lines.push('', `▶ ${label}`, memo);
+  }
+  return count ? lines.join('\n') : '';
+}
+
+function downloadMemosTxt(text) {
+  const blob = new Blob(['\uFEFF' + text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: 'mango-s4-my-memos.txt', className: 'hidden' });
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 60_000);
+  showToast('내 여행 메모(.txt)를 저장했습니다.');
+}
+
+export function renderCards(container, navigateTab, onOpenDetail) {
   const family = getFamilyData();
   if (!container || !family) return;
   clear(container);
@@ -55,12 +91,47 @@ export function renderCards(container, navigateTab) {
     const clamped = Math.max(0, Math.min(maxIdx, Number(nextIdx) || 0));
     st.cardIndex = clamped;
     if (clamped >= 1 && clamped <= 6) st.activeDay = clamped;
-    renderCards(container, navigateTab);
+    renderCards(container, navigateTab, onOpenDetail);
     if (shouldScroll) scrollPageToTop();
   };
 
   const actualTripDay = getTripDayIndex();
   const effDay = getEffectiveCardDay();
+  const clock = getDualClockInfo();
+  const overallLive = getLiveScheduleStatus(
+    family.alarmEvents || [],
+    Date.now(),
+    actualTripDay >= 1 && actualTripDay <= 6 ? actualTripDay : 0,
+    st.teamProfile || 'all'
+  );
+
+  // Dual Clock & Live Countdown Strip (NO <h2> above banner.jpg!)
+  const liveBadgeText = overallLive.currentEv
+    ? `🟢 진행 중: ${overallLive.currentEv.title}`
+    : (overallLive.nextEv && overallLive.countdownLabel
+      ? `⏭️ ${overallLive.countdownLabel} · ${overallLive.nextEv.displayTime}`
+      : '한국 -2시간');
+
+  const dualClockBar = el('div', {
+    id: 'dualClockBar',
+    className: 'bg-white rounded-2xl px-3.5 py-2.5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs'
+  }, [
+    el('div', { className: 'flex flex-wrap items-center gap-2 sm:gap-3 font-extrabold text-slate-800 tabular-nums' }, [
+      el('span', {}, [
+        '🇻🇳 푸꾸옥 ',
+        el('span', { id: 'dualClockVn', className: 'text-ocean-800', text: clock.vnTime })
+      ]),
+      el('span', { className: 'text-slate-300', text: '|' }),
+      el('span', {}, [
+        '🇰🇷 한국 ',
+        el('span', { id: 'dualClockKr', className: 'text-slate-900', text: clock.krTime })
+      ])
+    ]),
+    el('span', {
+      className: 'px-2.5 py-1 rounded-full bg-ocean-50 border border-ocean-200 text-ocean-900 font-bold text-[11px] truncate max-w-full tabular-nums',
+      text: liveBadgeText
+    })
+  ]);
 
   // Today / Preview simulation banner
   const previewSel = el('select', {
@@ -84,18 +155,23 @@ export function renderCards(container, navigateTab) {
   let highlightBanner = null;
   if (effDay >= 1 && effDay <= 6) {
     const dayMeta = family.dayMaps?.[String(effDay)];
-    const nextEv = getNextUpcomingEvent(family.alarmEvents || [], actualTripDay === effDay ? Date.now() : Date.parse('2027-02-13T00:00:00Z'), effDay);
+    const refNowMs = actualTripDay === effDay ? Date.now() : Date.parse('2027-02-13T00:00:00Z');
+    const dayLive = getLiveScheduleStatus(family.alarmEvents || [], refNowMs, effDay, st.teamProfile || 'all');
+    const activeEv = dayLive.currentEv || dayLive.nextEv;
     const labelPrefix = actualTripDay === effDay ? `📍 오늘(Day ${effDay})` : `🧪 미리보기(Day ${effDay})`;
+    const statusText = dayLive.currentEv
+      ? `진행 중: [${dayLive.currentEv.displayTime}] ${dayLive.currentEv.title}`
+      : (activeEv
+        ? `다음 일정: [${activeEv.displayTime}] ${activeEv.title}${actualTripDay === effDay && dayLive.countdownLabel ? ` (${dayLive.countdownLabel})` : ''}`
+        : (dayMeta?.theme || '오늘 일정 진행 중'));
+
     highlightBanner = el('div', {
       id: 'todayHighlightBanner',
       className: 'bg-gradient-to-r from-ocean-800 to-ocean-700 text-white rounded-2xl px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-2'
     }, [
       el('div', { className: 'space-y-0.5 min-w-0 flex-1' }, [
         el('div', { className: 'text-xs font-extrabold text-amber-300', text: `${labelPrefix} · ${dayMeta?.label || ''}` }),
-        el('div', {
-          className: 'text-sm sm:text-base font-extrabold break-keep',
-          text: nextEv ? `다음 일정: [${nextEv.displayTime}] ${nextEv.title}` : (dayMeta?.theme || '오늘 일정 진행 중')
-        })
+        el('div', { className: 'text-sm sm:text-base font-extrabold break-keep', text: statusText })
       ]),
       el('button', {
         type: 'button',
@@ -106,7 +182,7 @@ export function renderCards(container, navigateTab) {
     ]);
   }
 
-  // Quick utility bar (ICS alarm, Place adder [admin only], Driver card, Preview dropdown)
+  // Quick utility bar (ICS alarm, Vietnamese Phrasebook, Place adder [admin only], Driver card, Preview dropdown)
   const quickBar = el('div', {
     className: 'bg-white rounded-2xl p-2.5 sm:p-3 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2'
   }, [
@@ -117,6 +193,13 @@ export function renderCards(container, navigateTab) {
         className: 'px-3 py-2 rounded-xl bg-sunset-700 hover:bg-sunset-800 text-white text-xs font-extrabold min-h-[42px]',
         text: '⏰ 폰 알람(.ics)',
         onClick: openAlarmModal
+      }),
+      el('button', {
+        id: 'cardPhraseBtn',
+        type: 'button',
+        className: 'px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold min-h-[42px]',
+        text: '🗣️ 회화',
+        onClick: () => openPhrasebookModal('restaurant')
       }),
       isAdmin ? el('button', {
         id: 'cardAddPlaceBtn',
@@ -174,6 +257,7 @@ export function renderCards(container, navigateTab) {
 
   // Card body builder
   let cardBody = null;
+  let memoCard = null;
   if (st.cardIndex === 0) {
     // Card 0: Trip Overview (ZERO budget figures!)
     cardBody = el('div', { className: 'space-y-0' }, [
@@ -228,6 +312,14 @@ export function renderCards(container, navigateTab) {
     const dayKey = String(st.cardIndex);
     const dm = family.dayMaps?.[dayKey] || {};
     const slots = family.cardSchedules?.[dayKey] || [];
+    const flatItems = [];
+    for (const slot of slots) {
+      for (const it of slot.items || []) {
+        flatItems.push({ ...it, slotLabel: slot.slot || '' });
+      }
+    }
+    let runningIdx = 0;
+
     // Show shared/custom added places assigned to this day!
     const customInDay = (getActivePlan()[dayKey] || [])
       .map(getPlace)
@@ -247,7 +339,7 @@ export function renderCards(container, navigateTab) {
         ])
       ]),
       el('div', { className: 'px-4 pb-5 space-y-4' }, [
-        el('div', { className: 'flex flex-wrap gap-2' }, [
+        el('div', { className: 'flex flex-wrap items-center justify-between gap-2' }, [
           el('button', {
             type: 'button',
             className: 'flex-1 py-2.5 px-3 rounded-xl bg-ocean-700 hover:bg-ocean-800 text-white text-xs font-extrabold min-h-[44px]',
@@ -264,15 +356,27 @@ export function renderCards(container, navigateTab) {
             onClick: () => openGmapsForDay(Number(dayKey))
           })
         ]),
+        el('p', { className: 'text-xs font-semibold text-slate-600 text-center bg-slate-50 rounded-xl py-1.5 border border-slate-200', text: '💡 각 일정 항목을 누르면 1페이지 상세 카드뉴스가 열립니다.' }),
         el('div', { className: 'space-y-3' },
           slots.map(slot => el('div', { className: 'space-y-2' }, [
             el('div', { className: 'text-xs font-extrabold text-slate-700 uppercase tracking-wide border-b border-slate-200 pb-1', text: slot.slot }),
             el('div', { className: 'space-y-2' },
               (slot.items || []).map(it => {
+                const idx = runningIdx++;
                 const style = KIND_STYLE[it.kind] || KIND_STYLE.activity;
-                return el('div', { className: `rounded-2xl p-3.5 border ${style.bg} space-y-1` }, [
+                return el('button', {
+                  type: 'button',
+                  dataset: { cardItemIdx: String(idx) },
+                  className: `w-full text-left rounded-2xl p-3.5 border transition cursor-pointer ${style.bg} space-y-1`,
+                  onClick: () => {
+                    if (typeof onOpenDetail === 'function') {
+                      onOpenDetail({ type: 'schedule', dayKey, flatIndex: idx, itemsList: flatItems, isSenior: false });
+                    }
+                  }
+                }, [
                   el('div', { className: 'flex items-center justify-between gap-2' }, [
-                    el('span', { className: 'text-xs font-extrabold tabular-nums', text: `${style.icon} ${it.time || ''}` })
+                    el('span', { className: 'text-xs font-extrabold tabular-nums', text: `${style.icon} ${it.time || ''}` }),
+                    el('span', { className: 'px-2 py-0.5 rounded-full bg-white/80 text-[11px] font-extrabold text-slate-700 shrink-0', text: '상세 ›' })
                   ]),
                   el('div', { className: 'text-sm font-extrabold text-slate-900 break-keep', text: it.title }),
                   it.sub ? el('div', { className: 'text-sm text-slate-700 leading-relaxed break-keep', text: it.sub }) : null
@@ -283,7 +387,16 @@ export function renderCards(container, navigateTab) {
         ),
         customInDay.length ? el('div', { className: 'space-y-2 pt-2 border-t border-dashed border-slate-300' }, [
           el('div', { className: 'text-xs font-extrabold text-ocean-800', text: '✨ 추가된 장소·식당' }),
-          ...customInDay.map(cp => el('div', { className: 'rounded-2xl p-3.5 bg-ocean-50 border border-ocean-200 flex items-center justify-between gap-2' }, [
+          ...customInDay.map(cp => el('div', {
+            role: 'button',
+            tabindex: '0',
+            className: 'rounded-2xl p-3.5 bg-ocean-50 hover:bg-ocean-100/70 border border-ocean-200 flex items-center justify-between gap-2 cursor-pointer transition',
+            onClick: () => {
+              if (typeof onOpenDetail === 'function') {
+                onOpenDetail({ type: 'place', placeId: cp.id, dayKey, isSenior: false });
+              }
+            }
+          }, [
             el('div', { className: 'min-w-0 flex-1' }, [
               el('div', { className: 'text-sm font-extrabold text-slate-900 truncate', text: `${cp.cat} · ${cp.name}` }),
               el('div', { className: 'text-xs text-slate-700 truncate', text: `${cp.region} · ${cp.hours}` })
@@ -293,10 +406,58 @@ export function renderCards(container, navigateTab) {
               target: '_blank',
               rel: 'noopener noreferrer',
               className: 'px-3 py-2 rounded-xl bg-ocean-700 text-white text-xs font-extrabold shrink-0 min-h-[40px] inline-flex items-center',
-              text: '지도'
+              text: '지도',
+              onClick: (e) => e.stopPropagation()
             }) : null
           ]))
         ]) : null
+      ])
+    ]);
+
+    // Personal Day Memo Card (stored strictly on this device!)
+    const memoStatus = el('span', { className: 'text-[11px] font-bold text-slate-500', text: st.dayMemos?.[dayKey] ? '이 기기에 저장됨' : '자동 저장 (비공개)' });
+    const memoInp = el('textarea', {
+      id: 'cardDayMemoInput',
+      rows: '3',
+      maxlength: '600',
+      placeholder: `Day ${dayKey} 메모 (예: 방 호수, 맛집 소감, 챙긴 기념품 등 — 이 기기에만 저장됩니다)`,
+      className: 'w-full p-3 rounded-xl border border-slate-300 bg-slate-50 text-base sm:text-sm text-slate-900 leading-relaxed'
+    });
+    memoInp.value = st.dayMemos?.[dayKey] || '';
+    const saveMemo = () => {
+      setDayMemo(dayKey, memoInp.value);
+      memoStatus.textContent = memoInp.value.trim() ? '저장 완료 ✓' : '자동 저장 (비공개)';
+    };
+    memoInp.addEventListener('input', saveMemo);
+    memoInp.addEventListener('blur', saveMemo);
+
+    memoCard = el('div', { className: 'mt-3 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5' }, [
+      el('div', { className: 'flex items-center justify-between gap-2' }, [
+        el('div', { className: 'text-sm font-extrabold text-slate-900', text: `📝 내 기기 Day ${dayKey} 한 줄 메모` }),
+        memoStatus
+      ]),
+      memoInp,
+      el('div', { className: 'flex flex-wrap gap-2' }, [
+        el('button', {
+          type: 'button',
+          className: 'px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold min-h-[38px]',
+          text: '📋 전체 메모 복사',
+          onClick: () => {
+            const txt = buildAllMemosText(family, getState());
+            if (!txt) { showToast('작성된 여행 메모가 없습니다.'); return; }
+            copyText(txt, '전체 여행 메모');
+          }
+        }),
+        el('button', {
+          type: 'button',
+          className: 'px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold min-h-[38px]',
+          text: '💾 메모 파일(.txt) 저장',
+          onClick: () => {
+            const txt = buildAllMemosText(family, getState());
+            if (!txt) { showToast('저장할 여행 메모가 없습니다.'); return; }
+            downloadMemosTxt(txt);
+          }
+        })
       ])
     ]);
   } else {
@@ -386,7 +547,7 @@ export function renderCards(container, navigateTab) {
       labels.map((_, idx) => el('button', {
         type: 'button',
         'aria-label': `${labels[idx]} 이동`,
-        className: `p-2 flex items-center justify-center min-w-[24px] min-h-[36px]`,
+        className: 'p-2 flex items-center justify-center min-w-[24px] min-h-[36px]',
         onClick: () => goToCard(idx, true)
       }, [
         el('span', { className: `block rounded-full transition-all ${idx === st.cardIndex ? 'w-5 h-2.5 bg-ocean-700' : 'w-2 h-2 bg-slate-300'}` })
@@ -405,10 +566,11 @@ export function renderCards(container, navigateTab) {
   ]);
 
   container.append(
+    dualClockBar,
     highlightBanner || '',
     quickBar,
     chipRow,
-    el('div', { className: 'max-w-2xl mx-auto w-full' }, [viewport, navBar])
+    el('div', { className: 'max-w-2xl mx-auto w-full' }, [viewport, memoCard || '', navBar])
   );
 
   // Center active day chip horizontally without affecting vertical scroll

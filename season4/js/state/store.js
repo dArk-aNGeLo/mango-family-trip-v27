@@ -23,6 +23,7 @@ const state = {
   selectedSpotId: null,
   diningRegion: '전체',
   accomFilter: 'all',
+  checklistFilter: 'all',
   seniorTab: 'days',
   // Persisted fields
   plan: null, // admin draft only; official schedule comes from feedData.plan ?? familyDataRef.defaultPlan
@@ -34,6 +35,12 @@ const state = {
   seniorMode: false,
   readNoticeIds: [],
   soundAlertEnabled: false,
+  teamProfile: 'all',
+  fontScale: 'normal',
+  defaultMapMode: 'illust',
+  showPinLabels: true,
+  customChecklist: [],
+  dayMemos: {},
   // Transient UI state
   storageWarning: '',
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
@@ -53,6 +60,13 @@ export function initStore(adapter) {
   state.readNoticeIds = Array.isArray(loaded.readNoticeIds) ? loaded.readNoticeIds : [];
   state.activeDay = loaded.activeDay || 1;
   state.soundAlertEnabled = loaded.soundAlertEnabled === true;
+  state.teamProfile = loaded.teamProfile || 'all';
+  state.fontScale = loaded.fontScale === 'large' ? 'large' : 'normal';
+  state.defaultMapMode = loaded.defaultMapMode === 'real' ? 'real' : 'illust';
+  state.mapMode = state.defaultMapMode;
+  state.showPinLabels = loaded.showPinLabels !== false;
+  state.customChecklist = Array.isArray(loaded.customChecklist) ? loaded.customChecklist : [];
+  state.dayMemos = (loaded.dayMemos && typeof loaded.dayMemos === 'object') ? loaded.dayMemos : {};
 
   // Query param override ALWAYS runs last and immediately persists (fixes PWA senior regression!)
   try {
@@ -220,7 +234,13 @@ export function persistState() {
     seniorMode: state.seniorMode,
     readNoticeIds: state.readNoticeIds,
     activeDay: state.activeDay,
-    soundAlertEnabled: state.soundAlertEnabled
+    soundAlertEnabled: state.soundAlertEnabled,
+    teamProfile: state.teamProfile,
+    fontScale: state.fontScale,
+    defaultMapMode: state.defaultMapMode,
+    showPinLabels: state.showPinLabels,
+    customChecklist: state.customChecklist,
+    dayMemos: state.dayMemos
   });
   state.storageWarning = res.warning || '';
   return res;
@@ -335,3 +355,78 @@ export function notifyToast(msg) {
   state.toastMessage = String(msg || '');
   emit('toast');
 }
+
+export function setTeamProfile(team) {
+  const clean = (team === 'busan' || team === 'seoul') ? team : 'all';
+  state.teamProfile = clean;
+  persistState();
+  emit('prefs');
+}
+
+export function setFontScale(scale) {
+  state.fontScale = scale === 'large' ? 'large' : 'normal';
+  persistState();
+  emit('prefs');
+}
+
+export function setMapPrefs({ defaultMapMode, showPinLabels } = {}) {
+  if (defaultMapMode === 'illust' || defaultMapMode === 'real') {
+    state.defaultMapMode = defaultMapMode;
+    state.mapMode = defaultMapMode;
+  }
+  if (typeof showPinLabels === 'boolean') {
+    state.showPinLabels = showPinLabels;
+  }
+  persistState();
+  emit('prefs');
+}
+
+export function addCustomChecklistItem(text, team = 'all') {
+  const cleanText = String(text || '').trim().slice(0, 100);
+  if (!cleanText) return null;
+  if ((state.customChecklist || []).length >= 30) return null;
+  const cleanTeam = (team === 'busan' || team === 'seoul') ? team : 'all';
+  const id = `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const item = { id, text: cleanText, team: cleanTeam };
+  state.customChecklist = [...(state.customChecklist || []), item];
+  persistState();
+  emit('checklist');
+  return item;
+}
+
+export function deleteCustomChecklistItem(id) {
+  const nextList = (state.customChecklist || []).filter(x => x.id !== id);
+  state.customChecklist = nextList;
+  if (state.checked && state.checked[id]) {
+    const nextChk = { ...state.checked };
+    delete nextChk[id];
+    state.checked = nextChk;
+  }
+  persistState();
+  emit('checklist');
+}
+
+export function setDayMemo(dayKey, text) {
+  const k = String(dayKey || '');
+  if (!['1', '2', '3', '4', '5', '6'].includes(k)) return false;
+  const clean = String(text || '').trim().slice(0, 600);
+  const next = { ...(state.dayMemos || {}) };
+  if (clean) next[k] = clean;
+  else delete next[k];
+  state.dayMemos = next;
+  persistState();
+  emit('memo');
+  return true;
+}
+
+export function resetPersonalData() {
+  state.checked = {};
+  state.customChecklist = [];
+  state.menuOrders = {};
+  state.dayMemos = {};
+  persistState();
+  emit('checklist');
+  emit('places');
+  emit('memo');
+}
+
