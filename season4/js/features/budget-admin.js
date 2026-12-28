@@ -43,7 +43,15 @@ import {
   setRamPat
 } from '../state/vault-session.js';
 import { reencryptFamilyEnvelope } from '../state/family-session.js';
-import { getState, getNoticeFeed, setNoticeFeed, emit } from '../state/store.js';
+import {
+  getState,
+  getNoticeFeed,
+  setNoticeFeed,
+  getActivePlan,
+  findPlaceAssignedDay,
+  hasUnpublishedAdminChanges,
+  clearAdminDraftAfterPublish
+} from '../state/store.js';
 import { createGitHubPublishAdapter, validatePublishPayload } from '../adapters/github-publish.js';
 import { copyText, showToast } from './ui-helpers.js';
 
@@ -114,9 +122,9 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
   const headerCard = el('div', { className: 'bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-4' }, [
     el('div', { className: 'flex flex-wrap items-center justify-between gap-3' }, [
       el('div', {}, [
-        el('div', { className: 'inline-block px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold mb-1', text: '🔓 AES-256-GCM 복호화 세션 (RAM 한정)' }),
-        el('h2', { className: 'text-lg sm:text-xl font-extrabold text-slate-900', text: '🔒 총무 예산 · 정산 통합 관리' }),
-        el('p', { className: 'text-xs text-slate-600 break-keep', text: '선택 공개 및 토큰은 잠금 또는 앱 종료 시 즉시 완전 초기화됩니다.' })
+        el('div', { className: 'inline-block px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold mb-1', text: '🔓 관리자 편집 · AES-256-GCM 세션 (RAM 한정)' }),
+        el('h2', { className: 'text-lg sm:text-xl font-extrabold text-slate-900', text: '🔒 총무 예산 · 일정 관리자 통합 콘솔' }),
+        el('p', { className: 'text-xs text-slate-600 break-keep', text: '예산 공개 토글·일정 편집 권한·GitHub 토큰은 잠금 또는 앱 종료 시 즉시 완전 초기화됩니다.' })
       ]),
       el('button', {
         id: 'budgetLockBtn',
@@ -540,7 +548,7 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
     el('option', { value: 'urgent', text: '긴급 공지' }),
     el('option', { value: 'info', text: '안내' })
   ]);
-  const noticeJsonArea = el('textarea', { rows: '6', readOnly: true, className: 'w-full p-3 rounded-xl border border-slate-300 bg-slate-50 font-mono text-[11px]' });
+  const noticeJsonArea = el('textarea', { id: 'noticeJsonArea', rows: '6', readOnly: true, className: 'w-full p-3 rounded-xl border border-slate-300 bg-slate-50 font-mono text-[11px]' });
   const patInp = el('input', {
     type: 'password',
     autocomplete: 'off',
@@ -569,23 +577,49 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
         active: true
       });
     }
+    const removedSet = new Set(st.removedSharedIds || []);
     const customShared = Object.values(st.customPlaces || {}).map(p => ({
-      id: p.id, name: p.name, cat: p.cat, region: p.region, hours: p.hours,
-      familyFit: p.familyFit, tip: p.tip, mapUrl: p.mapUrl, lat: p.lat, lng: p.lng, x: p.x, y: p.y
+      id: p.id, name: p.name, cat: p.cat, region: p.region, day: findPlaceAssignedDay(p.id),
+      hours: p.hours, familyFit: p.familyFit, tip: p.tip, mapUrl: p.mapUrl,
+      lat: p.lat, lng: p.lng, x: p.x, y: p.y
     }));
     const existingSharedIds = new Set(customShared.map(p => p.id));
     const mergedPlaces = [
-      ...(curFeed.addedPlaces || []).filter(p => !existingSharedIds.has(p.id)),
+      ...(curFeed.addedPlaces || [])
+        .filter(p => !existingSharedIds.has(p.id) && !removedSet.has(p.id))
+        .map(p => ({ ...p, day: findPlaceAssignedDay(p.id) })),
       ...customShared
     ];
-    return { version: 'v27', updatedAt: new Date().toISOString().slice(0, 10), notices, addedPlaces: mergedPlaces };
+    const activePlan = getActivePlan();
+    const normalizedPlan = {};
+    for (let d = 1; d <= 6; d++) {
+      const k = String(d);
+      normalizedPlan[k] = Array.isArray(activePlan[k]) ? activePlan[k].slice() : [];
+    }
+    return {
+      version: 'v27',
+      updatedAt: new Date().toISOString().slice(0, 10),
+      notices,
+      addedPlaces: mergedPlaces,
+      plan: normalizedPlan
+    };
   };
 
-  noticeJsonArea.value = JSON.stringify(getNoticeFeed(), null, 2);
+  noticeJsonArea.value = JSON.stringify(buildFeedPayload(), null, 2);
+
+  const hasDraft = hasUnpublishedAdminChanges();
+  const draftBadge = el('span', {
+    id: 'adminDraftStatusBadge',
+    className: `inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${hasDraft ? 'bg-amber-50 text-amber-900 border-amber-300' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}`,
+    text: hasDraft ? '📝 미발행 일정/장소 변경 있음 — 발행 시 가족 전체에 반영' : '✅ 공식 일정·장소와 동기화됨'
+  });
 
   const publishCard = el('section', { className: 'bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3' }, [
-    el('h3', { className: 'text-base font-extrabold text-slate-900', text: '📢 공지사항 & 추가 장소 data.json 발행 도구' }),
-    el('p', { className: 'text-xs text-slate-600 break-keep', text: '기본은 JSON 복사 후 GitHub 반영이며, Fine-grained PAT(단일 저장소 · Contents Read/Write · 만료 2027-02-28) 입력 시 바로 커밋할 수 있습니다. 토큰은 메모리에만 잠시 유지되고 잠금 시 즉시 폐기됩니다.' }),
+    el('div', { className: 'flex flex-wrap items-center justify-between gap-2' }, [
+      el('h3', { className: 'text-base font-extrabold text-slate-900', text: '📢 공지 · 공식 일정 · 추가 장소 data.json 발행 도구' }),
+      draftBadge
+    ]),
+    el('p', { className: 'text-xs text-slate-600 break-keep', text: '기본은 JSON 복사 후 GitHub 반영이며, Fine-grained PAT(단일 저장소 · Contents Read/Write · 만료 2027-02-28) 입력 시 바로 커밋할 수 있습니다. 일정(plan)·추가 장소·공지사항이 한 번에 반영되며 토큰은 잠금 시 즉시 폐기됩니다.' }),
     el('div', { className: 'grid grid-cols-1 sm:grid-cols-3 gap-2' }, [
       el('div', { className: 'sm:col-span-2' }, [noticeTitleInp]),
       noticePriSel
@@ -593,6 +627,7 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
     noticeBodyInp,
     el('div', { className: 'flex flex-wrap gap-2' }, [
       el('button', {
+        id: 'previewFeedJsonBtn',
         type: 'button',
         className: 'px-3.5 py-2 rounded-xl bg-ocean-700 text-white text-xs font-extrabold min-h-[42px]',
         text: '🧩 JSON 생성 미리보기',
@@ -620,11 +655,15 @@ export function renderBudgetAdmin(container, onVisibilityChanged) {
         onClick: async () => {
           const token = patInp.value.trim();
           setRamPat(token);
-          const res = await githubPublisher.publishFeed(token, buildFeedPayload(), 'chore: update season4 notices & places');
+          const payload = buildFeedPayload();
+          const res = await githubPublisher.publishFeed(token, payload, 'chore: update season4 notices, plan & shared places');
           if (res.ok) {
-            setNoticeFeed(buildFeedPayload());
+            setNoticeFeed(payload);
+            clearAdminDraftAfterPublish();
             noticeTitleInp.value = '';
             noticeBodyInp.value = '';
+            renderBudgetAdmin(container, onVisibilityChanged);
+            if (typeof onVisibilityChanged === 'function') onVisibilityChanged();
             showToast('GitHub season4/data.json 발행 완료! 잠시 후 가족 앱에 반영됩니다.', 5000);
           } else {
             showToast(res.error || '발행 실패', 4500);
@@ -714,7 +753,8 @@ function renderLockCard(container, onVisibilityChanged) {
         if (res.ok) {
           pwInput.value = '';
           renderBudgetAdmin(container, onVisibilityChanged);
-          showToast('총무 예산 금고가 해제되었습니다.');
+          if (typeof onVisibilityChanged === 'function') onVisibilityChanged();
+          showToast('총무 금고 및 관리자 편집 모드가 해제되었습니다.');
         } else {
           errBox.textContent = res.error || '암호가 일치하지 않습니다.';
           errBox.classList.remove('hidden');
@@ -743,8 +783,8 @@ function renderLockCard(container, onVisibilityChanged) {
   const card = el('div', { className: 'max-w-md mx-auto bg-white rounded-3xl border border-slate-200 shadow-lg p-6 space-y-4 my-6' }, [
     el('div', { className: 'text-center space-y-1.5' }, [
       el('div', { className: 'w-14 h-14 rounded-2xl bg-slate-900 text-white text-2xl flex items-center justify-center mx-auto shadow-md', text: '🔒' }),
-      el('h2', { className: 'text-xl font-extrabold text-slate-900', text: '총무 전용 예산 금고' }),
-      el('p', { className: 'text-xs sm:text-sm text-slate-600 break-keep', text: '예산·환전·실지출 내역은 AES-256-GCM 암호문으로만 보관됩니다. 총무 암호를 입력해 복호화하세요.' })
+      el('h2', { className: 'text-xl font-extrabold text-slate-900', text: '총무 전용 예산 금고 · 관리자 모드' }),
+      el('p', { className: 'text-xs sm:text-sm text-slate-600 break-keep', text: '예산·환전·실지출 내역 조회와 공식 일정·장소 추가/수정 권한이 동시에 열립니다. 총무 암호를 입력해 복호화하세요.' })
     ]),
     form
   ]);

@@ -7,6 +7,7 @@ import { el, clear, safeUrl } from '../core/dom.js';
 import { fmtVnd, fmtKrw } from '../core/format.js';
 import { vndToKrwInt } from '../core/accounting.js';
 import { getState, getAllPlaces, persistState, findPlaceAssignedDay } from '../state/store.js';
+import { isVaultUnlocked } from '../state/vault-session.js';
 import { openPlaceAdderModal } from './place-adder.js';
 import { openDriverCard } from './driver-card.js';
 
@@ -15,6 +16,7 @@ export function renderDining(container) {
   clear(container);
 
   const st = getState();
+  const isAdmin = isVaultUnlocked();
   const allPlaces = Object.values(getAllPlaces());
   const diningPlaces = allPlaces.filter(p =>
     (Array.isArray(p.menus) && p.menus.length > 0) ||
@@ -46,15 +48,21 @@ export function renderDining(container) {
   const header = el('div', { className: 'bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3' }, [
     el('div', {}, [
       el('h2', { className: 'text-base sm:text-lg font-extrabold text-slate-900', text: '🍽️ 푸꾸옥 맛집·카페 & 메뉴 사전 선택' }),
-      el('p', { className: 'text-xs text-slate-600', text: `현재 환율(100동 = ${st.rate}원) 실시간 반영 · 새 식당도 구글맵 링크로 바로 추가 가능` })
+      el('p', {
+        className: 'text-xs text-slate-600 break-keep',
+        text: isAdmin
+          ? `현재 환율(100동 = ${st.rate}원) 반영 · 관리자 모드: 식당 추가/수정 후 [총무 예산 → 발행]으로 반영`
+          : `현재 환율(100동 = ${st.rate}원) 실시간 반영 · 메뉴 수량 선택은 개인 기기에만 저장됩니다`
+      })
     ]),
     el('div', { className: 'flex flex-wrap items-center gap-2' }, [
-      el('button', {
+      isAdmin ? el('button', {
+        id: 'diningAddPlaceBtn',
         type: 'button',
         className: 'px-3.5 py-2 rounded-xl bg-ocean-700 hover:bg-ocean-800 text-white text-xs font-extrabold min-h-[42px]',
         text: '➕ 식당·카페 추가',
         onClick: () => openPlaceAdderModal(null, st.activeDay || 1)
-      }),
+      }) : null,
       el('div', {
         className: 'px-3.5 py-2 rounded-xl bg-sunset-50 border border-sunset-200 text-xs font-extrabold text-sunset-800 tabular-nums',
         text: `선택 메뉴: ${grandQty}개 · ${fmtKrw(vndToKrwInt(grandVnd, st.rate))}`
@@ -81,12 +89,16 @@ export function renderDining(container) {
   const grid = el('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
     visible.map(p => {
       const assignedDay = findPlaceAssignedDay(p.id);
+      const isAdded = Boolean(p.isCustom || p.isSharedAdded);
       return el('article', { className: 'bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3' }, [
         el('div', { className: 'flex items-start justify-between gap-2' }, [
           el('div', { className: 'min-w-0 flex-1' }, [
             el('div', { className: 'flex flex-wrap items-center gap-1.5 mb-1' }, [
               el('span', { className: 'px-2 py-0.5 rounded-full bg-orange-50 text-orange-800 border border-orange-200 text-[11px] font-bold', text: p.region || '기타' }),
-              p.isCustom ? el('span', { className: 'px-2 py-0.5 rounded-full bg-ocean-50 text-ocean-800 text-[11px] font-bold', text: '직접 추가' }) : null,
+              isAdded ? el('span', {
+                className: 'px-2 py-0.5 rounded-full bg-ocean-50 text-ocean-800 text-[11px] font-bold',
+                text: p.isSharedAdded && !p.isCustom ? '공유 추가' : '관리자 초안'
+              }) : null,
               assignedDay !== '0' ? el('span', { className: 'px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold', text: `${assignedDay}일차` }) : null
             ]),
             el('h3', { className: 'text-base font-extrabold text-slate-900 break-keep', text: p.name }),
@@ -146,7 +158,7 @@ export function renderDining(container) {
             text: '🚖 기사님 주소',
             onClick: () => openDriverCard({ koName: p.name, vietName: p.vietName || p.name, vietAddress: p.vietAddress || p.name + ', Phu Quoc' })
           }),
-          p.isCustom ? el('button', {
+          (isAdmin && isAdded) ? el('button', {
             type: 'button',
             className: 'px-3 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-extrabold min-h-[40px]',
             text: '✏️ 수정',

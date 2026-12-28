@@ -234,8 +234,89 @@ async function run() {
     await page.click('button[data-tab="checklist"]');
     assert(await page.locator('#panel-checklist input[type="checkbox"]').first().isChecked(), 'Checklist state did not persist across reload');
 
-    // 2) Place/Restaurant Adder test (User Request #5) — Full URL + Short link + Edit/Delete
+    // 2) Locked Family Read-Only + Personal Conveniences (Option C)
     await page.click('button[data-tab="cards"]');
+    await page.waitForTimeout(120);
+    assert((await page.locator('#cardAddPlaceBtn').count()) === 0, 'cardAddPlaceBtn must be hidden while locked');
+    assert((await page.locator('#headerAdminBadge').count()) === 0, 'headerAdminBadge must be hidden while locked');
+    await page.click('#cardNewsStickyBar button[data-card-idx="2"]');
+    await page.waitForTimeout(100);
+    const day2CardTxt = await page.innerText('#panel-cards');
+    assert(day2CardTxt.includes('지도 플래너에서 보기') && !day2CardTxt.includes('지도 플래너에서 편집'), 'Locked Day 2 card must show read-only planner button label');
+
+    await page.click('button[data-tab="planner"]');
+    await page.waitForSelector('#plannerReadOnlyBadge');
+    assert((await page.locator('#plannerAddPlaceBtn').count()) === 0, 'plannerAddPlaceBtn must be hidden while locked');
+    assert((await page.locator('#plannerResetDayBtn').count()) === 0, 'plannerResetDayBtn must be hidden while locked');
+    assert((await page.locator('#panel-planner button[aria-label="위로 이동"]').count()) === 0, 'Move-up buttons must be hidden while locked');
+    assert((await page.locator('#panel-planner button:has-text("일차 추가")').count()) === 0, 'Add-to-day button must be hidden while locked');
+
+    await page.click('button[data-tab="dining"]');
+    await page.waitForTimeout(100);
+    assert((await page.locator('#diningAddPlaceBtn').count()) === 0, 'diningAddPlaceBtn must be hidden while locked');
+    assert((await page.locator('#panel-dining button:has-text("수정")').count()) === 0, 'Dining edit buttons must be hidden while locked');
+    // Personal menu +/- convenience remains usable while locked
+    await page.locator('#panel-dining button:has-text("+")').first().click();
+    await page.waitForTimeout(100);
+    assert((await page.innerText('#panel-dining')).includes('선택 메뉴: 1개'), 'Personal dining menu + must work while locked');
+
+    // 3) Budget Admin Tab (locked -> wrong -> unlock -> tables -> toggle -> ledger -> CSV/JSON -> admin edits & data.json preview -> lock)
+    await page.click('button[data-tab="budget"]');
+    await page.waitForSelector('#budgetPassInput');
+    await page.waitForTimeout(300);
+    assert((await page.locator('#budgetProtectedBody').count()) === 0, 'Protected budget body present while locked');
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '04_budget_locked.png') });
+
+    // Wrong vault password
+    await page.fill('#budgetPassInput', 'WrongVault9');
+    await page.click('#budgetUnlockBtn');
+    await page.waitForSelector('#budgetLockError:not(.hidden)');
+
+    // Correct vault password -> unlocks Treasurer Vault AND Admin edit mode
+    await page.fill('#budgetPassInput', VAULT_PW);
+    await page.click('#budgetUnlockBtn');
+    await page.waitForSelector('#budgetProtectedBody', { timeout: 15000 });
+    assert(await page.locator('#headerAdminBadge').isVisible(), 'headerAdminBadge must be visible when unlocked');
+    const budgetTxt = await page.innerText('#budgetProtectedBody');
+    assert(budgetTxt.includes('10,000,000원') && budgetTxt.includes('8,334,022원') && budgetTxt.includes('1,665,978원'), 'Budget table 1 numbers mismatch');
+    assert(budgetTxt.includes('19,230,424 VND'), 'Toss VND balance missing');
+
+    // Add an actual expense (toss_vnd) and verify deduction
+    await page.fill('#expAmtInp', '230424');
+    await page.fill('#expTitleInp', '테스트식사');
+    await page.click('#addExpenseBtn');
+    await page.waitForTimeout(200);
+    assert((await page.innerText('#poolTossRemaining')).includes('19,000,000'), 'Toss VND 4-pool deduction failed');
+
+    // Verify CSV (UTF-8 BOM) & JSON backup downloads
+    const [csvDl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#exportCsvBtn')
+    ]);
+    const csvBuf = fs.readFileSync(await csvDl.path());
+    assert(csvBuf[0] === 0xef && csvBuf[1] === 0xbb && csvBuf[2] === 0xbf, 'CSV missing UTF-8 BOM');
+
+    const [jsonDl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#exportJsonBtn')
+    ]);
+    const jsonObj = JSON.parse(fs.readFileSync(await jsonDl.path(), 'utf8'));
+    assert(jsonObj.schema === 'mango-s4-budget-backup' && jsonObj.expenses.length === 1, 'JSON backup invalid');
+
+    // Selective RAM visibility toggle ON -> verify Home reveals flight price
+    await page.check('input[data-vis-key="flight"]');
+    await page.click('button[data-tab="home"]');
+    assert((await page.innerText('#panel-home')).includes('3,468,200원'), 'RAM selective flight price reveal failed');
+
+    // Screenshot 5: Unlocked budget tables & ledger
+    await page.click('button[data-tab="budget"]');
+    await page.waitForTimeout(350);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '05_budget_tables_ledger.png'), fullPage: false });
+
+    // Place/Restaurant Adder test (Admin Unlocked) — Full URL + Short link + Edit/Delete
+    await page.click('button[data-tab="cards"]');
+    await page.waitForSelector('#cardAddPlaceBtn');
     await page.click('#cardAddPlaceBtn');
     await page.waitForSelector('#placeAdderModal');
     await page.selectOption('#paDaySelect', '2');
@@ -282,65 +363,43 @@ async function run() {
     await page.click('#panel-dining button:has-text("남부")');
     assert((await page.innerText('#panel-dining')).includes('반쎄오'), '반쎄오 꾸어이2 unreachable via 남부 filter');
 
-    // 3) Budget Admin Tab (locked -> wrong -> unlock -> tables -> toggle -> ledger -> CSV/JSON -> lock)
+    // Planner Day 2 admin edit controls & reorder
+    await page.click('button[data-tab="planner"]');
+    await page.waitForSelector('#plannerAddPlaceBtn');
+    assert(await page.locator('#plannerResetDayBtn').isVisible(), 'plannerResetDayBtn should be visible when unlocked');
+    assert(await page.locator('#panel-planner button:has-text("일차 추가")').isVisible(), 'Add-to-day button should be visible when unlocked');
+    await page.click('#panel-planner button:has-text("2일차")');
+    await page.waitForTimeout(150);
+    const upBtns = page.locator('#panel-planner button[aria-label="위로 이동"]:not([disabled])');
+    assert((await upBtns.count()) >= 1, 'Expected enabled move-up buttons on Day 2 while unlocked');
+    await upBtns.last().click();
+    await page.waitForTimeout(120);
+
+    // Budget publish preview contains unpublished badge, plan, and addedPlaces[].day
     await page.click('button[data-tab="budget"]');
-    await page.waitForSelector('#budgetPassInput');
-    await page.waitForTimeout(300);
-    assert((await page.locator('#budgetProtectedBody').count()) === 0, 'Protected budget body present while locked');
-    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '04_budget_locked.png') });
+    await page.waitForSelector('#adminDraftStatusBadge');
+    assert((await page.innerText('#adminDraftStatusBadge')).includes('미발행'), 'Expected unpublished draft badge');
+    await page.click('#previewFeedJsonBtn');
+    await page.waitForTimeout(120);
+    const previewJson = JSON.parse(await page.locator('#noticeJsonArea').inputValue());
+    const addedMango = (previewJson.addedPlaces || []).find(p => p.name === '테스트망고식당');
+    assert(addedMango && addedMango.day === '2', `Expected 테스트망고식당 with day==='2' in data.json preview, got ${JSON.stringify(addedMango)}`);
+    assert(Array.isArray(previewJson.plan?.['2']) && previewJson.plan['2'].includes(addedMango.id), 'Expected plan["2"] to include custom place ID');
 
-    // Wrong vault password
-    await page.fill('#budgetPassInput', 'WrongVault9');
-    await page.click('#budgetUnlockBtn');
-    await page.waitForSelector('#budgetLockError:not(.hidden)');
-
-    // Correct vault password
-    await page.fill('#budgetPassInput', VAULT_PW);
-    await page.click('#budgetUnlockBtn');
-    await page.waitForSelector('#budgetProtectedBody', { timeout: 15000 });
-    const budgetTxt = await page.innerText('#budgetProtectedBody');
-    assert(budgetTxt.includes('10,000,000원') && budgetTxt.includes('8,334,022원') && budgetTxt.includes('1,665,978원'), 'Budget table 1 numbers mismatch');
-    assert(budgetTxt.includes('19,230,424 VND'), 'Toss VND balance missing');
-
-    // Add an actual expense (toss_vnd) and verify deduction
-    await page.fill('#expAmtInp', '230424');
-    await page.fill('#expTitleInp', '테스트식사');
-    await page.click('#addExpenseBtn');
-    await page.waitForTimeout(200);
-    assert((await page.innerText('#poolTossRemaining')).includes('19,000,000'), 'Toss VND 4-pool deduction failed');
-
-    // Verify CSV (UTF-8 BOM) & JSON backup downloads
-    const [csvDl] = await Promise.all([
-      page.waitForEvent('download'),
-      page.click('#exportCsvBtn')
-    ]);
-    const csvBuf = fs.readFileSync(await csvDl.path());
-    assert(csvBuf[0] === 0xef && csvBuf[1] === 0xbb && csvBuf[2] === 0xbf, 'CSV missing UTF-8 BOM');
-
-    const [jsonDl] = await Promise.all([
-      page.waitForEvent('download'),
-      page.click('#exportJsonBtn')
-    ]);
-    const jsonObj = JSON.parse(fs.readFileSync(await jsonDl.path(), 'utf8'));
-    assert(jsonObj.schema === 'mango-s4-budget-backup' && jsonObj.expenses.length === 1, 'JSON backup invalid');
-
-    // Selective RAM visibility toggle ON -> verify Home reveals flight price
-    await page.check('input[data-vis-key="flight"]');
-    await page.click('button[data-tab="home"]');
-    assert((await page.innerText('#panel-home')).includes('3,468,200원'), 'RAM selective flight price reveal failed');
-
-    // Screenshot 5: Unlocked budget tables & ledger
-    await page.click('button[data-tab="budget"]');
-    await page.waitForTimeout(350);
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '05_budget_tables_ledger.png'), fullPage: false });
-
-    // Lock vault -> verify DOM purged & Home returns to hidden
+    // Lock vault -> verify DOM purged, admin badge gone, Home hidden, and edit UI hidden immediately
     await page.click('#budgetLockBtn');
     await page.waitForSelector('#budgetPassInput');
     assert((await page.locator('#budgetProtectedBody').count()) === 0, 'Protected body not purged on lock');
+    assert((await page.locator('#headerAdminBadge').count()) === 0, 'headerAdminBadge still visible after lock');
     await page.click('button[data-tab="home"]');
     assert(!(await page.innerText('#panel-home')).includes('3,468,200원'), 'Flight price remained visible after vault lock');
+    await page.click('button[data-tab="cards"]');
+    assert((await page.locator('#cardAddPlaceBtn').count()) === 0, 'cardAddPlaceBtn remained visible after lock');
+    await page.click('button[data-tab="planner"]');
+    await page.waitForSelector('#plannerReadOnlyBadge');
+    assert((await page.locator('#panel-planner button[aria-label="위로 이동"]').count()) === 0, 'Planner edit buttons remained visible after lock');
+    await page.click('button[data-tab="dining"]');
+    assert((await page.locator('#diningAddPlaceBtn').count()) === 0, 'diningAddPlaceBtn remained visible after lock');
 
     // 4) Sunset Town 3-map switcher (10/7/6 pins) + 1.6x zoom NO horizontal overflow!
     await page.click('button[data-tab="sunset"]');

@@ -32,7 +32,8 @@ export function validatePublishPayload(payload) {
     version: cleaned.version || 'v27',
     updatedAt: new Date().toISOString().slice(0, 10),
     notices: cleaned.notices,
-    addedPlaces: cleaned.addedPlaces
+    addedPlaces: cleaned.addedPlaces,
+    ...(cleaned.plan ? { plan: cleaned.plan } : {})
   }, null, 2);
 
   const bytes = new TextEncoder().encode(serialized).length;
@@ -55,7 +56,7 @@ function mapHttpError(status) {
 
 export function createGitHubPublishAdapter() {
   return {
-    async publishFeed(pat, payload, commitMessage = 'chore: update season4 notices & shared places') {
+    async publishFeed(pat, payload, commitMessage = 'chore: update season4 notices, plan & shared places') {
       const tokenCheck = validatePatFormat(pat);
       if (!tokenCheck.ok) return { ok: false, error: tokenCheck.error };
 

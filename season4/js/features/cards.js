@@ -10,7 +10,8 @@
 
 import { el, clear, safeUrl, scrollPageToTop } from '../core/dom.js';
 import { getTripDayIndex, getNextUpcomingEvent } from '../core/trip-time.js';
-import { getFamilyData, getState, getEffectiveCardDay, getPlace } from '../state/store.js';
+import { getFamilyData, getState, getEffectiveCardDay, getPlace, getActivePlan } from '../state/store.js';
+import { isVaultUnlocked } from '../state/vault-session.js';
 import { openAlarmModal } from './alarms.js';
 import { openPlaceAdderModal } from './place-adder.js';
 import { openDriverCard } from './driver-card.js';
@@ -28,8 +29,7 @@ const KIND_STYLE = {
 };
 
 function openGmapsForDay(dayNum) {
-  const st = getState();
-  const stops = (st.plan?.[String(dayNum)] || []).map(getPlace).filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  const stops = (getActivePlan()[String(dayNum)] || []).map(getPlace).filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lng));
   if (!stops.length) return;
   const coords = stops.map(p => `${p.lat},${p.lng}`);
   const origin = encodeURIComponent(coords[0]);
@@ -45,6 +45,7 @@ export function renderCards(container, navigateTab) {
   clear(container);
 
   const st = getState();
+  const isAdmin = isVaultUnlocked();
   const labels = family.cardLabels || ['전체 요약', '1일차', '2일차', '3일차', '4일차', '5일차', '6일차', '꿀팁·체크'];
   const maxIdx = labels.length - 1;
   if (st.cardIndex < 0) st.cardIndex = 0;
@@ -105,7 +106,7 @@ export function renderCards(container, navigateTab) {
     ]);
   }
 
-  // Quick utility bar (ICS alarm, Place adder, Driver card, Preview dropdown)
+  // Quick utility bar (ICS alarm, Place adder [admin only], Driver card, Preview dropdown)
   const quickBar = el('div', {
     className: 'bg-white rounded-2xl p-3 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2'
   }, [
@@ -117,13 +118,13 @@ export function renderCards(container, navigateTab) {
         text: '⏰ 폰 알람(.ics)',
         onClick: openAlarmModal
       }),
-      el('button', {
+      isAdmin ? el('button', {
         id: 'cardAddPlaceBtn',
         type: 'button',
         className: 'px-3 py-2 rounded-xl bg-ocean-700 hover:bg-ocean-800 text-white text-xs font-extrabold min-h-[42px]',
         text: '➕ 장소·식당 추가',
         onClick: () => openPlaceAdderModal(null, st.cardIndex >= 1 && st.cardIndex <= 6 ? st.cardIndex : st.activeDay)
-      }),
+      }) : null,
       el('button', {
         type: 'button',
         className: 'px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold min-h-[42px]',
@@ -219,10 +220,10 @@ export function renderCards(container, navigateTab) {
     const dayKey = String(st.cardIndex);
     const dm = family.dayMaps?.[dayKey] || {};
     const slots = family.cardSchedules?.[dayKey] || [];
-    // Show any custom places assigned to this day!
-    const customInDay = (st.plan?.[dayKey] || [])
-      .map(id => st.customPlaces?.[id] || null)
-      .filter(Boolean);
+    // Show shared/custom added places assigned to this day!
+    const customInDay = (getActivePlan()[dayKey] || [])
+      .map(getPlace)
+      .filter(p => p && (p.isCustom || p.isSharedAdded));
 
     cardBody = el('div', { className: 'space-y-4' }, [
       el('div', { className: 'relative overflow-hidden bg-slate-900' }, [
@@ -242,7 +243,7 @@ export function renderCards(container, navigateTab) {
           el('button', {
             type: 'button',
             className: 'flex-1 py-2.5 px-3 rounded-xl bg-ocean-700 hover:bg-ocean-800 text-white text-xs font-extrabold min-h-[44px]',
-            text: '🗺️ 지도 플래너에서 편집',
+            text: isAdmin ? '🗺️ 지도 플래너에서 편집' : '🗺️ 지도 플래너에서 보기',
             onClick: () => {
               st.activeDay = Number(dayKey);
               navigateTab('planner');
@@ -273,7 +274,7 @@ export function renderCards(container, navigateTab) {
           ]))
         ),
         customInDay.length ? el('div', { className: 'space-y-2 pt-2 border-t border-dashed border-slate-300' }, [
-          el('div', { className: 'text-xs font-extrabold text-ocean-800', text: '✨ 가족이 추가한 장소·식당' }),
+          el('div', { className: 'text-xs font-extrabold text-ocean-800', text: '✨ 추가된 장소·식당' }),
           ...customInDay.map(cp => el('div', { className: 'rounded-2xl p-3.5 bg-ocean-50 border border-ocean-200 flex items-center justify-between gap-2' }, [
             el('div', { className: 'min-w-0 flex-1' }, [
               el('div', { className: 'text-sm font-extrabold text-slate-900 truncate', text: `${cp.cat} · ${cp.name}` }),

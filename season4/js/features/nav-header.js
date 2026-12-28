@@ -5,7 +5,7 @@
 import { el, clear } from '../core/dom.js';
 import { getDDayStatus } from '../core/trip-time.js';
 import { getState, getFamilyData, emit } from '../state/store.js';
-import { lockVault } from '../state/vault-session.js';
+import { isVaultUnlocked, lockVault } from '../state/vault-session.js';
 import { lockFamilyAndForget } from '../state/family-session.js';
 import { openNoticesModal, updateNoticeBadge } from './notices.js';
 import { openShareModal } from './share.js';
@@ -123,6 +123,14 @@ export function renderHeader(headerEl, onSelectTab, onToggleSenior, onFamilyLock
         ])
       ]),
       el('div', { className: 'flex items-center gap-1.5 shrink-0' }, [
+        (!st.seniorMode && isVaultUnlocked()) ? el('button', {
+          id: 'headerAdminBadge',
+          type: 'button',
+          title: '관리자 편집 모드 활성 (총무 예산·발행 탭 이동)',
+          className: 'inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold min-h-[42px] shrink-0 whitespace-nowrap',
+          text: '🛠️ 관리자',
+          onClick: () => onSelectTab('budget')
+        }) : null,
         el('button', {
           id: 'headerNoticeBtn',
           type: 'button',

@@ -8,9 +8,14 @@
 import { el, clear, parseGoogleMapsUrl } from '../core/dom.js';
 import { PLACE_CATEGORIES, PLACE_REGIONS, REGION_DEFAULTS, DAY_OPTIONS } from '../data/public-shell.js';
 import { addOrUpdateCustomPlace, deleteCustomPlace, findPlaceAssignedDay, getState } from '../state/store.js';
+import { isVaultUnlocked } from '../state/vault-session.js';
 import { openModal, showToast } from './ui-helpers.js';
 
 export function openPlaceAdderModal(existingPlace = null, defaultDay = null) {
+  if (!isVaultUnlocked()) {
+    showToast('장소·일정 편집은 [🔒 총무 예산]에서 관리자 암호 해제 후 가능합니다.');
+    return;
+  }
   const st = getState();
   const initialDay = existingPlace
     ? findPlaceAssignedDay(existingPlace.id)
@@ -156,6 +161,11 @@ export function openPlaceAdderModal(existingPlace = null, defaultDay = null) {
     className: 'space-y-3.5',
     onSubmit: (e) => {
       e.preventDefault();
+      if (!isVaultUnlocked()) {
+        showToast('관리자 잠금이 활성화되어 저장할 수 없습니다.');
+        if (closeFn) closeFn();
+        return;
+      }
       errBox.classList.add('hidden');
       const shortName = nameInput.value.trim();
       if (!shortName) {
@@ -200,8 +210,13 @@ export function openPlaceAdderModal(existingPlace = null, defaultDay = null) {
         menus: existingPlace?.menus || []
       }, daySel.value);
 
+      if (!saved) {
+        showToast('관리자 잠금 해제 후 다시 시도해 주세요.');
+        return;
+      }
+
       const dLabel = daySel.value === '0' ? '후보 보관함' : `${daySel.value}일차`;
-      showToast(`✅ '${saved.name}' 저장 완료 (${dLabel} · ${saved.cat})`);
+      showToast(`✅ '${saved.name}' 관리자 초안 저장 (${dLabel} · ${saved.cat}) — 가족 반영은 [총무 예산 → 발행]`, 4500);
       if (closeFn) closeFn();
     }
   }, [
@@ -263,8 +278,13 @@ export function openPlaceAdderModal(existingPlace = null, defaultDay = null) {
         className: 'py-3 px-4 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-sm font-extrabold min-h-[48px]',
         text: '삭제',
         onClick: () => {
+          if (!isVaultUnlocked()) {
+            showToast('관리자 잠금 해제 후 삭제할 수 있습니다.');
+            if (closeFn) closeFn();
+            return;
+          }
           deleteCustomPlace(existingPlace.id);
-          showToast(`'${existingPlace.name}' 삭제 완료`);
+          showToast(`'${existingPlace.name}' 삭제 완료 (초안)`);
           if (closeFn) closeFn();
         }
       }) : null

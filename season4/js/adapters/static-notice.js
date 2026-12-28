@@ -7,10 +7,33 @@ import { DEFAULT_NOTICE_FALLBACK } from '../data/public-shell.js';
 import { parseGoogleMapsUrl } from '../core/dom.js';
 
 export const ALLOWED_NOTICE_PRIORITIES = new Set(['normal', 'info', 'urgent']);
+const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+const PLAN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function sanitizePlanObject(rawPlan) {
+  if (!rawPlan || typeof rawPlan !== 'object' || Array.isArray(rawPlan)) return null;
+  const clean = {};
+  for (let d = 1; d <= 6; d++) {
+    const k = String(d);
+    if (!Array.isArray(rawPlan[k])) continue;
+    const seen = new Set();
+    const arr = [];
+    for (const item of rawPlan[k]) {
+      if (typeof item !== 'string') continue;
+      const id = item.trim();
+      if (!PLAN_ID_RE.test(id) || FORBIDDEN_IDS.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      arr.push(id);
+      if (arr.length >= 30) break;
+    }
+    clean[k] = arr;
+  }
+  return Object.keys(clean).length > 0 ? clean : null;
+}
 
 export function sanitizeNoticeFeed(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ...DEFAULT_NOTICE_FALLBACK, notices: [], addedPlaces: [] };
+    return { ...DEFAULT_NOTICE_FALLBACK, notices: [], addedPlaces: [], plan: null };
   }
 
   const notices = [];
@@ -39,7 +62,7 @@ export function sanitizeNoticeFeed(raw) {
       if (!p || typeof p !== 'object') continue;
       const id = String(p.id || '').trim().slice(0, 64);
       const name = String(p.name || '').trim().slice(0, 80);
-      if (!id || !name || id === '__proto__' || id === 'constructor') continue;
+      if (!id || !name || FORBIDDEN_IDS.has(id)) continue;
       const parsed = parseGoogleMapsUrl(p.mapUrl || '');
       if (!parsed.ok) continue;
       addedPlaces.push({
@@ -61,11 +84,14 @@ export function sanitizeNoticeFeed(raw) {
     }
   }
 
+  const plan = sanitizePlanObject(raw.plan);
+
   return {
     version: String(raw.version || 'v27').slice(0, 20),
     updatedAt: String(raw.updatedAt || '').slice(0, 32),
     notices,
-    addedPlaces
+    addedPlaces,
+    plan
   };
 }
 
@@ -85,7 +111,7 @@ export function createStaticJsonNoticeAdapter(url = './data.json', timeoutMs = 4
         const json = await res.json();
         return sanitizeNoticeFeed(json);
       } catch {
-        return { ...DEFAULT_NOTICE_FALLBACK, notices: [], addedPlaces: [], offline: true };
+        return { ...DEFAULT_NOTICE_FALLBACK, notices: [], addedPlaces: [], plan: null, offline: true };
       } finally {
         clearTimeout(timer);
       }

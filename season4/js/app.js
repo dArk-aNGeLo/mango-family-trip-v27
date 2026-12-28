@@ -65,7 +65,20 @@ function renderAllPublicPanels() {
   }
 }
 
-function rerenderPriceSensitiveTabs() {
+function rerenderSessionSensitiveTabs() {
+  if (!mounted) return;
+  renderHeader(
+    document.getElementById('appHeader'),
+    switchTab,
+    toggleSeniorMode,
+    handleFamilyLoggedOut
+  );
+  renderMobileBottomNav(document.getElementById('mobileBottomNav'), switchTab, toggleSeniorMode);
+  updateChecklistBadge();
+  syncHeaderHeightVar();
+  renderCards(getPanel('cards'), switchTab);
+  renderPlanner(getPanel('planner'));
+  renderDining(getPanel('dining'));
   renderHome(getPanel('home'));
   renderAccomGuide(getPanel('accom'), (mode) => {
     setSunsetMapMode(mode);
@@ -94,7 +107,7 @@ function switchTab(tabId) {
   if (tabId === 'planner') {
     invalidatePlannerMap();
   } else if (tabId === 'budget') {
-    renderBudgetAdmin(getPanel('budget'), rerenderPriceSensitiveTabs);
+    renderBudgetAdmin(getPanel('budget'), rerenderSessionSensitiveTabs);
   }
   scrollPageToTop();
 }
@@ -160,15 +173,17 @@ function mountApp(familyData) {
   }
 
   renderAllPublicPanels();
-  renderBudgetAdmin(getPanel('budget'), rerenderPriceSensitiveTabs);
+  renderBudgetAdmin(getPanel('budget'), rerenderSessionSensitiveTabs);
   applySeniorVisibility();
   startForegroundAlarmChecker();
 
-  // Fetch non-sensitive notices & shared places feed
+  // Fetch non-sensitive notices, official plan & shared places feed
   noticeAdapter.fetchFeed().then((feed) => {
     setNoticeFeed(feed);
     updateNoticeBadge();
     renderCards(getPanel('cards'), switchTab);
+    renderPlanner(getPanel('planner'));
+    renderDining(getPanel('dining'));
     if (getState().seniorMode) {
       renderSeniorView(document.getElementById('seniorView'));
     }
@@ -199,9 +214,9 @@ async function bootstrap() {
   initStore(stateAdapter);
   initFamilySession(stateAdapter);
   initVaultSession(vaultAdapter, () => {
-    rerenderPriceSensitiveTabs();
+    rerenderSessionSensitiveTabs();
     const bp = getPanel('budget');
-    if (bp) renderBudgetAdmin(bp, rerenderPriceSensitiveTabs);
+    if (bp) renderBudgetAdmin(bp, rerenderSessionSensitiveTabs);
   });
 
   setupPwaInstallCapture(() => {
@@ -228,7 +243,7 @@ async function bootstrap() {
       renderDining(getPanel('dining'));
       renderShopping(getPanel('shopping'));
       if (getState().seniorMode) renderSeniorView(document.getElementById('seniorView'));
-      renderBudgetAdmin(getPanel('budget'), rerenderPriceSensitiveTabs);
+      renderBudgetAdmin(getPanel('budget'), rerenderSessionSensitiveTabs);
     } else if (topic === 'checklist') {
       updateChecklistBadge();
     } else if (topic === 'notices') {

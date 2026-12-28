@@ -8,7 +8,7 @@
 import { el } from '../core/dom.js';
 import { fmtVnd, fmtKrw } from '../core/format.js';
 import { vndToKrwInt } from '../core/accounting.js';
-import { getFamilyData, getState, getAllPlaces, getPlace } from '../state/store.js';
+import { getFamilyData, getState, getAllPlaces, getPlace, getActivePlan } from '../state/store.js';
 import { getPriceVisibility, getRevealedPrice } from '../state/vault-session.js';
 import { copyText, openModal, showToast } from './ui-helpers.js';
 
@@ -42,8 +42,9 @@ export function buildKakaoSummaryText() {
   ];
 
   const dayMaps = family?.dayMaps || {};
+  const activePlan = getActivePlan();
   for (let d = 1; d <= 6; d++) {
-    const stops = (st.plan?.[String(d)] || []).map(getPlace).filter(Boolean);
+    const stops = (activePlan[String(d)] || []).map(getPlace).filter(Boolean);
     const routeNames = stops.map((p, i) => `${i + 1}.${p.name.split(' (')[0]}`).join(' → ');
     const label = dayMaps[String(d)]?.label || `Day ${d}`;
     lines.push(`📍 ${label}: ${routeNames || '미정'}`);

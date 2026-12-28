@@ -22,8 +22,9 @@ export const SCHEMA_VERSION = 27;
 export function getDefaultPublicState() {
   return {
     schemaVersion: SCHEMA_VERSION,
-    plan: null, // populated from decrypted familyData.defaultPlan on first load if null
+    plan: null, // populated from admin draft edits only
     customPlaces: {},
+    removedSharedIds: [],
     menuOrders: {},
     checked: {},
     rate: DEFAULT_RATE,
@@ -78,6 +79,20 @@ function pickPublicFields(raw) {
       };
     }
     out.customPlaces = cp;
+  }
+
+  if (Array.isArray(safe.removedSharedIds)) {
+    const seen = new Set();
+    const cleanedRemoved = [];
+    for (const rawId of safe.removedSharedIds) {
+      if (typeof rawId !== 'string') continue;
+      const id = rawId.trim().slice(0, 64);
+      if (!id || id === '__proto__' || id === 'constructor' || id === 'prototype' || seen.has(id)) continue;
+      seen.add(id);
+      cleanedRemoved.push(id);
+      if (cleanedRemoved.length >= 50) break;
+    }
+    out.removedSharedIds = cleanedRemoved;
   }
 
   if (safe.menuOrders && typeof safe.menuOrders === 'object' && !Array.isArray(safe.menuOrders)) {

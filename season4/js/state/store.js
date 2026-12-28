@@ -6,10 +6,11 @@
 import { sanitizeRate } from '../core/accounting.js';
 import { getTripDayIndex } from '../core/trip-time.js';
 import { DEFAULT_RATE } from '../data/public-shell.js';
+import { isVaultUnlocked } from './vault-session.js';
 
 let storageAdapter = null;
 let familyDataRef = null;
-let feedData = { version: 'v27', updatedAt: '', notices: [], addedPlaces: [] };
+let feedData = { version: 'v27', updatedAt: '', notices: [], addedPlaces: [], plan: null };
 
 const listeners = new Set();
 
@@ -24,8 +25,9 @@ const state = {
   accomFilter: 'all',
   seniorTab: 'days',
   // Persisted fields
-  plan: null,
+  plan: null, // admin draft only; official schedule comes from feedData.plan ?? familyDataRef.defaultPlan
   customPlaces: {},
+  removedSharedIds: [],
   menuOrders: {},
   checked: {},
   rate: DEFAULT_RATE,
@@ -43,6 +45,7 @@ export function initStore(adapter) {
   const loaded = adapter.loadState();
   state.plan = loaded.plan || null;
   state.customPlaces = loaded.customPlaces || {};
+  state.removedSharedIds = Array.isArray(loaded.removedSharedIds) ? loaded.removedSharedIds : [];
   state.menuOrders = loaded.menuOrders || {};
   state.checked = loaded.checked || {};
   state.rate = sanitizeRate(loaded.rate, DEFAULT_RATE);
@@ -75,9 +78,6 @@ export function initStore(adapter) {
 
 export function setFamilyData(data) {
   familyDataRef = data;
-  if (data && data.defaultPlan && !state.plan) {
-    state.plan = JSON.parse(JSON.stringify(data.defaultPlan));
-  }
   emit('familyData');
 }
 
@@ -86,25 +86,99 @@ export function getFamilyData() {
 }
 
 export function setNoticeFeed(feed) {
-  feedData = feed || { version: 'v27', updatedAt: '', notices: [], addedPlaces: [] };
-  // Merge newly shared addedPlaces into plan if not present yet
-  if (state.plan && Array.isArray(feedData.addedPlaces)) {
-    for (const p of feedData.addedPlaces) {
-      const d = Number(p.day);
-      if (d >= 1 && d <= 6) {
-        const key = String(d);
-        if (!Array.isArray(state.plan[key])) state.plan[key] = [];
-        if (!state.plan[key].includes(p.id)) {
-          state.plan[key].push(p.id);
-        }
-      }
-    }
-  }
+  feedData = feed || { version: 'v27', updatedAt: '', notices: [], addedPlaces: [], plan: null };
   emit('feed');
 }
 
 export function getNoticeFeed() {
   return feedData;
+}
+
+export function getOfficialPlan() {
+  const out = {};
+  for (let d = 1; d <= 6; d++) {
+    const k = String(d);
+    if (Array.isArray(feedData?.plan?.[k])) {
+      out[k] = feedData.plan[k].slice();
+    } else {
+      out[k] = Array.isArray(familyDataRef?.defaultPlan?.[k])
+        ? familyDataRef.defaultPlan[k].slice()
+        : [];
+    }
+  }
+  if (!feedData?.plan && Array.isArray(feedData?.addedPlaces)) {
+    for (const p of feedData.addedPlaces) {
+      const d = Number(p.day);
+      if (d >= 1 && d <= 6) {
+        const key = String(d);
+        if (!out[key].includes(p.id)) {
+          out[key].push(p.id);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function getActivePlan() {
+  const official = getOfficialPlan();
+  if (isVaultUnlocked() && state.plan && typeof state.plan === 'object') {
+    const draft = {};
+    for (let d = 1; d <= 6; d++) {
+      const k = String(d);
+      draft[k] = Array.isArray(state.plan[k]) ? state.plan[k].slice() : official[k];
+    }
+    return draft;
+  }
+  return official;
+}
+
+export function ensureAdminDraftPlan() {
+  if (!isVaultUnlocked()) return null;
+  if (!state.plan || typeof state.plan !== 'object') {
+    state.plan = getOfficialPlan();
+  } else {
+    const official = getOfficialPlan();
+    for (let d = 1; d <= 6; d++) {
+      const k = String(d);
+      if (!Array.isArray(state.plan[k])) state.plan[k] = official[k].slice();
+    }
+  }
+  return state.plan;
+}
+
+export function updateAdminDayPlan(dayKey, nextIds) {
+  if (!isVaultUnlocked()) return false;
+  ensureAdminDraftPlan();
+  state.plan[String(dayKey)] = Array.isArray(nextIds) ? nextIds.slice() : [];
+  persistState();
+  emit('places');
+  return true;
+}
+
+export function resetDayPlanToOfficial(dayKey) {
+  if (!isVaultUnlocked()) return false;
+  ensureAdminDraftPlan();
+  const k = String(dayKey);
+  state.plan[k] = (getOfficialPlan()[k] || []).slice();
+  persistState();
+  emit('places');
+  return true;
+}
+
+export function hasUnpublishedAdminChanges() {
+  if (!isVaultUnlocked()) return false;
+  if (Object.keys(state.customPlaces || {}).length > 0) return true;
+  if ((state.removedSharedIds || []).length > 0) return true;
+  return JSON.stringify(getActivePlan()) !== JSON.stringify(getOfficialPlan());
+}
+
+export function clearAdminDraftAfterPublish() {
+  state.plan = null;
+  state.customPlaces = {};
+  state.removedSharedIds = [];
+  persistState();
+  emit('places');
 }
 
 export function getUnreadNotices() {
@@ -139,6 +213,7 @@ export function persistState() {
   const res = storageAdapter.saveState({
     plan: state.plan,
     customPlaces: state.customPlaces,
+    removedSharedIds: state.removedSharedIds,
     menuOrders: state.menuOrders,
     checked: state.checked,
     rate: state.rate,
@@ -164,11 +239,15 @@ export function emit(topic = 'state') {
 
 export function getAllPlaces() {
   const base = familyDataRef?.places || {};
+  const removedSet = isVaultUnlocked() ? new Set(state.removedSharedIds || []) : new Set();
   const shared = {};
   for (const p of feedData.addedPlaces || []) {
-    shared[p.id] = p;
+    if (!removedSet.has(p.id)) shared[p.id] = p;
   }
-  return Object.assign({}, base, shared, state.customPlaces || {});
+  if (isVaultUnlocked()) {
+    return Object.assign({}, base, shared, state.customPlaces || {});
+  }
+  return Object.assign({}, base, shared);
 }
 
 export function getPlace(id) {
@@ -177,25 +256,26 @@ export function getPlace(id) {
 }
 
 export function addOrUpdateCustomPlace(place, targetDay = '0') {
+  if (!isVaultUnlocked()) return null;
+  ensureAdminDraftPlan();
   const id = place.id || `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const record = { ...place, id, isCustom: true };
   state.customPlaces = { ...state.customPlaces, [id]: record };
+  state.removedSharedIds = (state.removedSharedIds || []).filter(x => x !== id);
 
   // Remove from other days if moving
-  if (state.plan) {
-    for (let d = 1; d <= 6; d++) {
-      const k = String(d);
-      if (Array.isArray(state.plan[k]) && k !== String(targetDay)) {
-        state.plan[k] = state.plan[k].filter(x => x !== id);
-      }
+  for (let d = 1; d <= 6; d++) {
+    const k = String(d);
+    if (Array.isArray(state.plan[k]) && k !== String(targetDay)) {
+      state.plan[k] = state.plan[k].filter(x => x !== id);
     }
-    const td = Number(targetDay);
-    if (td >= 1 && td <= 6) {
-      const k = String(td);
-      if (!Array.isArray(state.plan[k])) state.plan[k] = [];
-      if (!state.plan[k].includes(id)) {
-        state.plan[k] = [...state.plan[k], id];
-      }
+  }
+  const td = Number(targetDay);
+  if (td >= 1 && td <= 6) {
+    const k = String(td);
+    if (!Array.isArray(state.plan[k])) state.plan[k] = [];
+    if (!state.plan[k].includes(id)) {
+      state.plan[k] = [...state.plan[k], id];
     }
   }
   persistState();
@@ -204,27 +284,35 @@ export function addOrUpdateCustomPlace(place, targetDay = '0') {
 }
 
 export function deleteCustomPlace(id) {
+  if (!isVaultUnlocked()) return false;
+  ensureAdminDraftPlan();
   const next = { ...state.customPlaces };
   delete next[id];
   state.customPlaces = next;
-  if (state.plan) {
-    for (let d = 1; d <= 6; d++) {
-      const k = String(d);
-      if (Array.isArray(state.plan[k])) {
-        state.plan[k] = state.plan[k].filter(x => x !== id);
-      }
+
+  if ((feedData.addedPlaces || []).some(p => p.id === id)) {
+    const removedSet = new Set(state.removedSharedIds || []);
+    removedSet.add(id);
+    state.removedSharedIds = [...removedSet];
+  }
+
+  for (let d = 1; d <= 6; d++) {
+    const k = String(d);
+    if (Array.isArray(state.plan[k])) {
+      state.plan[k] = state.plan[k].filter(x => x !== id);
     }
   }
   if (state.selectedSpotId === id) state.selectedSpotId = null;
   persistState();
   emit('places');
+  return true;
 }
 
 export function findPlaceAssignedDay(id) {
-  if (!state.plan) return '0';
+  const active = getActivePlan();
   for (let d = 1; d <= 6; d++) {
     const k = String(d);
-    if (Array.isArray(state.plan[k]) && state.plan[k].includes(id)) return k;
+    if (Array.isArray(active[k]) && active[k].includes(id)) return k;
   }
   return '0';
 }

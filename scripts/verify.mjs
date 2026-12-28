@@ -84,7 +84,7 @@ function layer1() {
   JSON.parse(fs.readFileSync(path.join(ROOT, 'season4/manifest.json'), 'utf8'));
   const dj = JSON.parse(fs.readFileSync(path.join(ROOT, 'season4/data.json'), 'utf8'));
   for (const k of Object.keys(dj)) {
-    if (!['version', 'updatedAt', 'notices', 'addedPlaces'].includes(k)) {
+    if (!['version', 'updatedAt', 'notices', 'addedPlaces', 'plan'].includes(k)) {
       fail('L1', `Unexpected key in season4/data.json: ${k}`);
     }
   }

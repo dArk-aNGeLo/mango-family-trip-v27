@@ -8,7 +8,8 @@
 
 import { el, svgEl, clear, safeUrl } from '../core/dom.js';
 import { CAT_BADGE_MAP } from '../data/public-shell.js';
-import { getFamilyData, getState, getPlace, getAllPlaces, persistState } from '../state/store.js';
+import { getFamilyData, getState, getPlace, getAllPlaces, getActivePlan, updateAdminDayPlan, resetDayPlanToOfficial, persistState } from '../state/store.js';
+import { isVaultUnlocked } from '../state/vault-session.js';
 import { openPlaceAdderModal } from './place-adder.js';
 import { openDriverCard } from './driver-card.js';
 import { showToast } from './ui-helpers.js';
@@ -235,10 +236,11 @@ export function renderPlanner(container) {
   if (!container || !family) return;
 
   const st = getState();
+  const isAdmin = isVaultUnlocked();
   const day = st.activeDay || 1;
   const dayKey = String(day);
   const meta = family.dayMaps?.[dayKey] || {};
-  const planIds = st.plan?.[dayKey] || [];
+  const planIds = getActivePlan()[dayKey] || [];
   const stops = planIds.map(getPlace).filter(Boolean);
   if (st.selectedSpotId && !stops.some(p => p.id === st.selectedSpotId)) {
     st.selectedSpotId = stops[0]?.id || null;
@@ -276,12 +278,13 @@ export function renderPlanner(container) {
         }))
       ),
       el('div', { className: 'flex flex-wrap gap-1.5' }, [
-        el('button', {
+        isAdmin ? el('button', {
+          id: 'plannerAddPlaceBtn',
           type: 'button',
           className: 'px-3 py-2 rounded-xl bg-sunset-700 hover:bg-sunset-800 text-white text-xs font-extrabold min-h-[40px]',
           text: '➕ 장소·식당 추가',
           onClick: () => openPlaceAdderModal(null, day)
-        }),
+        }) : null,
         el('button', {
           type: 'button',
           className: 'px-3 py-2 rounded-xl bg-ocean-700 hover:bg-ocean-800 text-white text-xs font-extrabold min-h-[40px]',
@@ -439,13 +442,17 @@ export function renderPlanner(container) {
 
   // Selected spot detail card (null-safe reviews!)
   const selected = stops.find(p => p.id === st.selectedSpotId) || null;
+  const selectedIsAdded = Boolean(selected && (selected.isCustom || selected.isSharedAdded));
   const detailCard = selected ? el('div', { className: 'bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5' }, [
     el('div', { className: 'flex items-start justify-between gap-2' }, [
       el('div', { className: 'space-y-1' }, [
         el('div', { className: 'flex flex-wrap gap-1.5 items-center' }, [
           el('span', { className: `px-2 py-0.5 rounded-full text-[11px] font-bold border ${CAT_BADGE_MAP[selected.cat] || 'bg-slate-100 text-slate-700'}`, text: selected.cat || '장소' }),
           el('span', { className: 'text-xs font-bold text-slate-600', text: selected.region || '' }),
-          selected.isCustom ? el('span', { className: 'px-2 py-0.5 rounded-full bg-ocean-50 text-ocean-800 text-[10px] font-extrabold', text: '직접 추가' }) : null
+          selectedIsAdded ? el('span', {
+            className: 'px-2 py-0.5 rounded-full bg-ocean-50 text-ocean-800 text-[10px] font-extrabold',
+            text: selected.isSharedAdded && !selected.isCustom ? '공유 추가' : '관리자 초안'
+          }) : null
         ]),
         el('h3', { className: 'text-base font-extrabold text-slate-900', text: selected.name }),
         el('div', { className: 'text-xs text-slate-600', text: `🕒 ${selected.hours || '운영시간 현지 확인'}${selected.rating ? ` · ★${selected.rating}` : ''}${Number.isFinite(selected.reviews) ? ` (${selected.reviews.toLocaleString('ko-KR')})` : ''}` })
@@ -467,7 +474,8 @@ export function renderPlanner(container) {
         text: '🚖 기사님 주소',
         onClick: () => openDriverCard({ koName: selected.name, vietName: selected.vietName || selected.name, vietAddress: selected.vietAddress || selected.name + ', Phu Quoc' })
       }),
-      selected.isCustom ? el('button', {
+      (isAdmin && selectedIsAdded) ? el('button', {
+        id: 'plannerEditPlaceBtn',
         type: 'button',
         className: 'px-3 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-extrabold min-h-[40px]',
         text: '✏️ 장소 수정',
@@ -476,24 +484,30 @@ export function renderPlanner(container) {
     ])
   ]) : el('div', { className: 'bg-white rounded-2xl p-4 border border-slate-200 text-xs text-slate-600 font-semibold text-center', text: '경유지를 선택하면 상세 정보가 표시됩니다.' });
 
-  // Editable route list (44px-friendly buttons)
+  // Route list (read-only for general family, editable for admin)
   const routeList = el('div', { className: 'bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5' }, [
     el('div', { className: 'flex items-center justify-between gap-2' }, [
       el('h3', { className: 'text-sm font-extrabold text-slate-900', text: `📍 ${day}일차 동선 (${stops.length}곳)` }),
-      el('button', {
+      isAdmin ? el('button', {
+        id: 'plannerResetDayBtn',
         type: 'button',
         className: 'px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-700 min-h-[36px]',
         text: '기본 동선 복원',
         onClick: () => {
-          if (family.defaultPlan?.[dayKey]) {
-            st.plan[dayKey] = family.defaultPlan[dayKey].slice();
-            persistState();
-            renderPlanner(container);
-            showToast(`Day ${day} 기본 동선으로 복원했습니다.`);
-          }
+          resetDayPlanToOfficial(dayKey);
+          renderPlanner(container);
+          showToast(`Day ${day} 공식 동선으로 복원했습니다.`);
         }
+      }) : el('span', {
+        id: 'plannerReadOnlyBadge',
+        className: 'px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600 shrink-0',
+        text: '👀 열람 전용'
       })
     ]),
+    isAdmin ? el('div', {
+      className: 'rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-bold text-amber-950 break-keep',
+      text: '🛠️ 관리자 편집 중 · 변경 후 [🔒 총무 예산 → data.json 발행]으로 가족 전체에 반영하세요.'
+    }) : null,
     el('div', { className: 'space-y-2' },
       stops.map((p, idx) => el('div', {
         className: `rounded-xl p-2.5 border flex items-center justify-between gap-2 ${p.id === st.selectedSpotId ? 'bg-ocean-50 border-ocean-300' : 'bg-slate-50 border-slate-200'}`
@@ -509,7 +523,7 @@ export function renderPlanner(container) {
             el('div', { className: 'text-[11px] text-slate-600 truncate', text: `${p.cat || ''} · ${p.region || ''}` })
           ])
         ]),
-        el('div', { className: 'flex items-center gap-1 shrink-0' }, [
+        isAdmin ? el('div', { className: 'flex items-center gap-1 shrink-0' }, [
           el('button', {
             type: 'button',
             disabled: idx === 0,
@@ -517,10 +531,9 @@ export function renderPlanner(container) {
             className: 'w-9 h-9 rounded-lg bg-white border border-slate-300 text-xs font-bold disabled:opacity-30',
             text: '↑',
             onClick: () => {
-              const arr = st.plan[dayKey].slice();
+              const arr = planIds.slice();
               [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
-              st.plan[dayKey] = arr;
-              persistState();
+              updateAdminDayPlan(dayKey, arr);
               renderPlanner(container);
             }
           }),
@@ -531,10 +544,9 @@ export function renderPlanner(container) {
             className: 'w-9 h-9 rounded-lg bg-white border border-slate-300 text-xs font-bold disabled:opacity-30',
             text: '↓',
             onClick: () => {
-              const arr = st.plan[dayKey].slice();
+              const arr = planIds.slice();
               [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
-              st.plan[dayKey] = arr;
-              persistState();
+              updateAdminDayPlan(dayKey, arr);
               renderPlanner(container);
             }
           }),
@@ -544,18 +556,18 @@ export function renderPlanner(container) {
             className: 'w-9 h-9 rounded-lg bg-white border border-slate-300 text-rose-700 text-xs font-extrabold',
             text: '×',
             onClick: () => {
-              st.plan[dayKey] = st.plan[dayKey].filter((_, i) => i !== idx);
+              const arr = planIds.filter((_, i) => i !== idx);
               if (st.selectedSpotId === p.id) st.selectedSpotId = null;
-              persistState();
+              updateAdminDayPlan(dayKey, arr);
               renderPlanner(container);
             }
           })
-        ])
+        ]) : null
       ]))
     ),
-    // Quick dropdown to add any DB/candidate place to this day
-    (() => {
-      const candidates = Object.values(getAllPlaces()).filter(p => !(st.plan?.[dayKey] || []).includes(p.id));
+    // Quick dropdown to add any DB/candidate place to this day (admin only)
+    isAdmin ? (() => {
+      const candidates = Object.values(getAllPlaces()).filter(p => !planIds.includes(p.id));
       if (!candidates.length) return null;
       const sel = el('select', {
         className: 'flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 bg-white text-base sm:text-xs font-semibold min-h-[44px]'
@@ -568,13 +580,12 @@ export function renderPlanner(container) {
           text: '일차 추가',
           onClick: () => {
             if (!sel.value) return;
-            st.plan[dayKey] = [...(st.plan[dayKey] || []), sel.value];
-            persistState();
+            updateAdminDayPlan(dayKey, [...planIds, sel.value]);
             renderPlanner(container);
           }
         })
       ]);
-    })()
+    })() : null
   ]);
 
   const grid = el('div', { className: 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' }, [

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseGoogleMapsUrl, safeUrl } from '../../season4/js/core/dom.js';
 import { resolveIllustratedPinPos } from '../../season4/js/features/planner.js';
+import { sanitizeNoticeFeed } from '../../season4/js/adapters/static-notice.js';
+import { validatePublishPayload } from '../../season4/js/adapters/github-publish.js';
 
 test('parseGoogleMapsUrl parses full URLs, !3d!4d, @lat,lng, short links, and raw coords', () => {
   const r1 = parseGoogleMapsUrl('https://www.google.com/maps/place/Kingkong+Mart/@10.1296,103.9819,17z/data=!3m1!4b1!4m6!3d10.129612!4d103.981945');
@@ -60,4 +62,34 @@ test('resolveIllustratedPinPos honors per-day mapPos, IDW GPS interpolation, and
   const noGps = { id: 'custom2', region: '소나시' };
   const reg = resolveIllustratedPinPos(noGps, 1, 0, 3, allPlaces);
   assert.deepEqual(reg, { x: 56, y: 70, approximate: true });
+});
+
+test('sanitizeNoticeFeed and validatePublishPayload sanitize official plan and block secret leaks', () => {
+  const raw = {
+    version: 'v27',
+    updatedAt: '2026-12-27',
+    notices: [{ id: 'notice-20261227-01', title: '공지', body: '일정 업데이트', date: '2026-12-27', priority: 'info', active: true }],
+    addedPlaces: [
+      { id: 'prototype', name: 'bad', mapUrl: 'https://maps.app.goo.gl/bad' },
+      { id: 'custom_123', name: '테스트식당', cat: '식당', region: '선셋타운', day: '2', mapUrl: 'https://maps.app.goo.gl/good123' }
+    ],
+    plan: {
+      '1': ['ara_hotel', 'ara_hotel', '__proto__', 'bad id!'],
+      '2': ['ara_hotel', 'custom_123', 'constructor', 'prototype']
+    }
+  };
+  const cleaned = sanitizeNoticeFeed(raw);
+  assert.equal(cleaned.addedPlaces.length, 1);
+  assert.equal(cleaned.addedPlaces[0].day, '2');
+  assert.deepEqual(cleaned.plan, { '1': ['ara_hotel'], '2': ['ara_hotel', 'custom_123'] });
+
+  const okRes = validatePublishPayload(raw);
+  assert.equal(okRes.ok, true);
+  assert.deepEqual(okRes.data.plan, { '1': ['ara_hotel'], '2': ['ara_hotel', 'custom_123'] });
+
+  const badPhone = validatePublishPayload({
+    ...raw,
+    notices: [{ id: 'notice-20261227-02', title: '연락처', body: '010-1234-5678', date: '2026-12-27', priority: 'normal', active: true }]
+  });
+  assert.equal(badPhone.ok, false);
 });
