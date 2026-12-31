@@ -104,9 +104,12 @@ export function renderSeniorView(container, onOpenDetail) {
           onClick: () => openDriverCard({ koName: stay.name, vietName: stay.vietName, vietAddress: stay.vietAddress })
         }) : null
       ]),
-      (day >= 2 && day <= 4) ? (() => {
+      (day === 2 || day === 3) ? (() => {
         const lunasolGuide = (family.accomGuideDetails || []).find(g => g.id === 'lunasol')?.houseGuide;
         return lunasolGuide ? buildSeniorHouseGuideCard(lunasolGuide) : null;
+      })() : (day >= 4 && day <= 6) ? (() => {
+        const newworldGuide = (family.accomGuideDetails || []).find(g => g.id === 'newworld')?.houseGuide;
+        return newworldGuide ? buildSeniorHouseGuideCard(newworldGuide) : null;
       })() : null,
       el('div', { className: 'space-y-3' },
         flatItems.map((it, idx) => el('button', {
@@ -131,7 +134,11 @@ export function renderSeniorView(container, onOpenDetail) {
   } else if (st.seniorTab === 'flight') {
     const busan = (family.flights || []).find(f => f.team === 'busan');
     const accoms = family.accomData || [];
-    const lunasolGuide = (family.accomGuideDetails || []).find(g => g.id === 'lunasol')?.houseGuide;
+    const guideMap = new Map(
+      (family.accomGuideDetails || [])
+        .filter(g => g?.id && g?.houseGuide)
+        .map(g => [g.id, g.houseGuide])
+    );
     body = el('div', { className: 'space-y-4' }, [
       busan ? el('div', { className: 'bg-white rounded-3xl p-6 border-2 border-ocean-800 shadow-sm space-y-4' }, [
         el('div', { className: 'inline-block px-3.5 py-1.5 rounded-full bg-ocean-100 text-ocean-950 text-base font-extrabold', text: '✈️ 타시는 비행기 (부산팀)' }),
@@ -148,23 +155,29 @@ export function renderSeniorView(container, onOpenDetail) {
       ]) : null,
       el('div', { className: 'bg-white rounded-3xl p-6 border-2 border-slate-200 shadow-sm space-y-3' }, [
         el('h2', { className: 'text-xl font-black text-slate-900', text: '🏨 묵으실 숙소 (총 5박)' }),
-        ...accoms.map(a => el('div', { className: 'p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2' }, [
-          el('div', { className: 'text-base font-extrabold text-ocean-800', text: a.badge }),
-          el('div', { className: 'text-xl font-black text-slate-900', text: a.name }),
-          el('div', { className: 'text-base font-semibold text-slate-800', text: a.room }),
-          el('button', {
-            type: 'button',
-            className: 'w-full py-3 rounded-2xl bg-slate-900 text-white text-base font-extrabold min-h-[50px]',
-            text: '🚖 기사님께 주소 보여주기',
-            onClick: () => openDriverCard({ koName: a.name, vietName: a.vietName, vietAddress: a.vietAddress })
-          }),
-          (a.id === 'lunasol' && lunasolGuide?.images?.length) ? el('button', {
-            type: 'button',
-            className: 'w-full py-3 rounded-2xl bg-sunset-700 hover:bg-sunset-800 text-white text-base font-extrabold min-h-[50px]',
-            text: '🔌 에어컨·온수기·수칙 크게 보기',
-            onClick: () => openHouseGuideLightbox(lunasolGuide.images, 0)
-          }) : null
-        ]))
+        ...accoms.map(a => {
+          const hg = guideMap.get(a.id);
+          const btnCls = hg?.seniorTone === 'emerald'
+            ? 'w-full py-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-extrabold min-h-[50px]'
+            : 'w-full py-3 rounded-2xl bg-sunset-700 hover:bg-sunset-800 text-white text-base font-extrabold min-h-[50px]';
+          return el('div', { className: 'p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2' }, [
+            el('div', { className: 'text-base font-extrabold text-ocean-800', text: a.badge }),
+            el('div', { className: 'text-xl font-black text-slate-900', text: a.name }),
+            el('div', { className: 'text-base font-semibold text-slate-800', text: a.room }),
+            el('button', {
+              type: 'button',
+              className: 'w-full py-3 rounded-2xl bg-slate-900 text-white text-base font-extrabold min-h-[50px]',
+              text: '🚖 기사님께 주소 보여주기',
+              onClick: () => openDriverCard({ koName: a.name, vietName: a.vietName, vietAddress: a.vietAddress })
+            }),
+            (hg?.images?.length) ? el('button', {
+              type: 'button',
+              className: btnCls,
+              text: hg.seniorButtonText || '🖼️ 숙소 도면·안내 크게 보기',
+              onClick: () => openHouseGuideLightbox(hg.images, 0, hg.modalTitle || hg.title)
+            }) : null
+          ]);
+        })
       ])
     ]);
   } else if (st.seniorTab === 'food') {

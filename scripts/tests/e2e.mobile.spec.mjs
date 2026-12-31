@@ -31,16 +31,23 @@ async function buildCiFixtures() {
       ara_hotel: { id: 'ara_hotel', name: '소나시 아라 호텔', region: '소나시', cat: '숙소', hours: '24시간', lat: 10.128, lng: 103.981, x: 52, y: 40, vietName: 'Phu Quoc Ara Hotel', vietAddress: 'Sonasea, Phu Quoc' }
     },
     defaultPlan: { '1': ['ara_hotel'], '2': ['ara_hotel', 'com_di_di'], '3': ['ara_hotel'], '4': ['ara_hotel'], '5': ['ara_hotel'], '6': ['ara_hotel'] },
-    accomData: [{ id: 'ara', badge: '#1', name: '소나시 아라 호텔', sub: '소나시', platform: '트립온', code: 'ARA-CI', room: '5실', time: '14:00', priceStatus: '결제 완료', priceKey: 'ara', vietName: 'Phu Quoc Ara Hotel', vietAddress: 'Sonasea, Phu Quoc' }],
+    accomData: [
+      { id: 'ara', badge: '#1', name: '소나시 아라 호텔', sub: '소나시', platform: '트립온', code: 'ARA-CI', room: '5실', time: '14:00', priceStatus: '결제 완료', priceKey: 'ara', vietName: 'Phu Quoc Ara Hotel', vietAddress: 'Sonasea, Phu Quoc' },
+      { id: 'lunasol', badge: '#2', name: '루나 솔 선셋', sub: '선셋타운', platform: '아고다', code: 'LS-CI', room: '2BR x 2', time: '14:00', priceStatus: '예약 확정', priceKey: 'lunasol', vietName: 'Luna Sol', vietAddress: 'Sunset Town, Phu Quoc' },
+      { id: 'newworld', badge: '#3', name: '뉴월드 풀빌라', sub: '켐비치', platform: '트립온', code: 'NW-CI', room: '단층 167㎡', time: '15:00', priceStatus: '결제 완료', priceKey: 'newworld', vietName: 'New World Phu Quoc', vietAddress: 'Khem Beach, Phu Quoc' }
+    ],
     accomGuideDetails: [
-      { id: 'ara', badge: '#1', name: '뉴월드 588호', sub: '테스트', platform: '트립온', code: 'NW-CI', room: '4BR', time: '14:00', priceStatus: '결제 완료', priceKey: 'newworld', vietName: 'New World Phu Quoc', vietAddress: 'Khem Beach, Phu Quoc' },
+      { id: 'ara', badge: '#1', name: '소나시 아라 호텔', sub: '테스트', platform: '트립온', code: 'ARA-CI', room: '5실', time: '14:00', priceStatus: '결제 완료', priceKey: 'ara', vietName: 'Phu Quoc Ara Hotel', vietAddress: 'Sonasea, Phu Quoc' },
       {
         id: 'lunasol', badge: '#2', name: '루나 솔 선셋', sub: '선셋타운', platform: '아고다', code: 'LS-CI', room: '2BR x 2', checkin: '14:00 / 12:00', priceStatus: '예약 확정', priceKey: 'lunasol', vietName: 'Luna Sol', vietAddress: 'Sunset Town, Phu Quoc',
         houseGuide: {
-          title: '루나 솔 객실 가전 사용법 & 필수 이용수칙',
+          id: 'lunasol',
+          storageKey: 'mango_s4_lunasol_checkout_v1',
+          modalTitle: '🖼️ 루나 솔 공식 매뉴얼 · 타워 동선 안내',
+          title: '루나 솔 가전 사용법 · 타워 동선 · 이용수칙',
           summary: '테스트 안내문',
           appliances: [
-            { id: 'water_heater', tone: 'warn', badge: '필수', name: '지멘스 22A 온수기 스위치', summary: '빨간불', steps: ['10분 전 켜기'], note: '사용 후 끄기' },
+            { id: 'water_heater', tone: 'warn', badge: '필수', name: '지멘스 22A 온수기 스위치', summary: '빨간불', steps: ['10~20분 전 켜기'], note: '사용 후 끄기' },
             { id: 'aircon', tone: 'cool', badge: '냉방', name: '다이킨 에어컨 리모컨', summary: 'Cool 22도', steps: ['전원 켜기'], note: '문 닫기' }
           ],
           rules: ['실내 절대 금연'],
@@ -49,11 +56,50 @@ async function buildCiFixtures() {
           checkoutSteps: ['전자기기 끄기', '수도 잠그기', '문 닫기', '소지품 확인', '카드키 반납'],
           housekeeping: { cycle: '2일마다 무료', supportHours: '08:00–20:00', cleaningCutoff: '17:00 마감', notice: '하루 전 요청' },
           linenCare: { avoid: ['선크림'], fees: [{ item: '배스 타월', fee: '200,000 VND' }] },
-          seniorHighlights: ['온수기(지멘스): 샤워 10분 전 켜고 꼭 끄기'],
+          seniorTitle: '🔌 루나 솔 객실·동선 필수 안내',
+          seniorBadge: '2~3일차',
+          seniorTone: 'rose',
+          seniorButtonText: '🖼️ 한글 매뉴얼·타워 동선 크게 보기',
+          seniorHighlights: ['온수기(지멘스): 샤워 10~20분 전 켜고 꼭 끄기'],
           images: [
-            { src: './assets/lunasol_house_guide_ko.jpg', label: '한글 통합 매뉴얼', alt: '한글 매뉴얼' },
+            { src: './assets/lunasol_house_guide_ko.jpg', label: '한글 ① 가전·수칙', alt: '한글 매뉴얼', primary: true },
+            { src: './assets/lunasol_tower_access_ko.jpg', label: '한글 ② 타워·동선', alt: '타워 동선', primary: true },
             { src: './assets/lunasol_appliance_en.jpg', label: '영문 ① 가전', alt: '영문 가전' },
             { src: './assets/lunasol_stay_en.jpg', label: '영문 ② 수칙', alt: '영문 수칙' }
+          ]
+        }
+      },
+      {
+        id: 'newworld', badge: '#3', name: '푸꾸옥 뉴월드 리조트', sub: '켐비치', platform: '트립온', code: 'NW-CI', room: '단층 167㎡ · 킹3+트윈1', checkin: '15:00 / 12:00', priceStatus: '결제 완료', priceKey: 'newworld', vietName: 'New World Phu Quoc', vietAddress: 'Khem Beach, Phu Quoc',
+        houseGuide: {
+          id: 'newworld',
+          storageKey: 'mango_s4_newworld_check_v1',
+          modalTitle: '🖼️ 뉴월드 풀빌라 도면 · 2026 리조트 지도',
+          title: '뉴월드 디럭스 4베드룸 풀빌라 구조 & 14개 시설 가이드',
+          summary: '단층 167㎡ 구조 안내',
+          appliances: [
+            { id: 'villa_structure', tone: 'emerald', badge: '단층 167㎡', name: '침실 4개 객관 구조', summary: '킹3 + 트윈1', steps: ['트윈 붙이기 불가'], note: '계단 없음' },
+            { id: 'resort_14', tone: 'info', badge: '14개 시설', name: '단지 위치', summary: '파란 지붕 17채', steps: ['더 허브·워터파크'], note: '무료 셔틀' }
+          ],
+          rules: ['야외 통로 이동 시 우산 지참'],
+          infoPanels: [
+            { title: '🍽️ 조식 · 셔틀', items: ['더 베이 키친 07:00~10:00'] },
+            { title: '🏊 수영장', items: ['120m 인피니티 풀'] }
+          ],
+          checklistTitle: '📋 체크인 · 이용 5단계 점검',
+          checkoutTime: '15:00 / 12:00',
+          checkoutSteps: ['반전 확인', '천 매트 요청', '조명 확인', '셔틀 확인', '카드키 반납'],
+          seniorTitle: '🏡 뉴월드 풀빌라 구조·시설 안내',
+          seniorBadge: '4~6일차',
+          seniorTone: 'emerald',
+          seniorButtonText: '🖼️ 한글 도면·리조트 지도 크게 보기',
+          seniorHighlights: ['1층 단층 풀빌라(계단 없음): 킹 3실 + 트윈 1실'],
+          images: [
+            { src: './assets/newworld_villa_layout_ko.jpg', label: '한글 ① 빌라 도면', alt: '빌라 도면', primary: true },
+            { src: './assets/newworld_resort_map_ko.jpg', label: '한글 ② 14개 시설 지도', alt: '리조트 지도', primary: true },
+            { src: './assets/newworld_floorplan_ref.jpg', label: '원본 ① 공식 도면', alt: '공식 도면' },
+            { src: './assets/newworld_drone_ref.jpg', label: '원본 ② 항공 전경', alt: '항공 전경' },
+            { src: './assets/newworld_map_ref.jpg', label: '원본 ③ 2026 리조트 맵', alt: '2026 리조트 맵' }
           ]
         }
       }
@@ -512,18 +558,27 @@ async function run() {
     await page.click('button[data-tab="accom"]');
     await page.waitForTimeout(200);
     const accomTxt = await page.innerText('#panel-accom');
-    assert(accomTxt.includes('588호') || accomTxt.includes('뉴월드'), 'Accom guide missing New World details');
+    assert(accomTxt.includes('뉴월드') && accomTxt.includes('단층 167㎡') && accomTxt.includes('14개 시설'), 'Accom guide missing New World single-story houseGuide');
     assert(accomTxt.includes('온수기') && accomTxt.includes('화재경보'), 'Accom guide missing Luna Sol houseGuide');
-    // Toggle first checkout checklist item and verify progress updates
-    const hgSection = page.locator('[data-house-guide-section="true"]').first();
-    await hgSection.locator('input[data-checkout-step="0"]').click();
-    assert((await hgSection.innerText()).includes('1/5 완료'), 'Checkout checklist did not update to 1/5');
-    // Expand collapsible offline image viewer and verify lightbox opens/switches/closes
-    const hgDetails = page.locator('details[data-house-guide-images="true"]').first();
-    await hgDetails.locator('summary').click();
-    await page.waitForTimeout(250);
-    await hgDetails.locator('button').first().click();
+    // Independent checklists: check step 0 on Luna Sol, confirm New World stays 0/5, then check New World
+    const lsSection = page.locator('[data-house-guide-section="true"][data-house-guide-id="lunasol"]');
+    const nwSection = page.locator('[data-house-guide-section="true"][data-house-guide-id="newworld"]');
+    await lsSection.locator('input[data-checkout-step="0"]').click();
+    assert((await lsSection.innerText()).includes('1/5 완료'), 'Luna Sol checklist did not update to 1/5');
+    assert((await nwSection.innerText()).includes('0/5 완료'), 'New World checklist should remain independent at 0/5');
+    await nwSection.locator('input[data-checkout-step="0"]').click();
+    assert((await nwSection.innerText()).includes('1/5 완료'), 'New World checklist did not update to 1/5');
+    // Expand BOTH collapsible offline image viewers so all 9 images load and verify naturalWidth > 0
+    const lsDetails = page.locator('details[data-house-guide-images="true"][data-house-guide-id="lunasol"]');
+    const nwDetails = page.locator('details[data-house-guide-images="true"][data-house-guide-id="newworld"]');
+    await lsDetails.locator('summary').click();
+    await nwDetails.locator('summary').click();
+    await page.waitForTimeout(300);
+    // Open New World lightbox, verify dynamic title and tab switching, then close
+    await nwDetails.locator('button').first().click();
     await page.waitForSelector('#houseGuideImgModal:not(.hidden)');
+    const lbTitle = await page.innerText('#houseGuideImgModal h3');
+    assert(lbTitle.includes('뉴월드'), `Expected New World lightbox title, got ${lbTitle}`);
     await page.locator('#houseGuideImgModal button[data-hg-tab-idx="1"]').click();
     await page.locator('#houseGuideImgModal button[data-hg-close="true"]').click();
     await page.waitForSelector('#houseGuideImgModal', { state: 'hidden' });
@@ -573,10 +628,25 @@ async function run() {
     await page.click('#seniorView button:has-text("2일차")');
     await page.waitForTimeout(150);
     assert((await page.evaluate(() => window.scrollY)) === 0, 'Senior mode day switch did not scroll to top');
-    assert(await page.locator('[data-senior-house-guide="true"]').isVisible(), 'Senior Day 2 missing Luna Sol houseGuide card');
-    assert((await page.locator('[data-senior-house-guide="true"]').innerText()).includes('온수기'), 'Senior houseGuide missing water heater guidance');
+    const seniorLs = page.locator('[data-senior-house-guide="true"][data-house-guide-id="lunasol"]');
+    assert(await seniorLs.isVisible(), 'Senior Day 2 missing Luna Sol houseGuide card');
+    assert((await seniorLs.innerText()).includes('온수기'), 'Senior Luna Sol houseGuide missing water heater guidance');
     await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '07_senior_mode.png') });
-    await page.locator('[data-senior-house-guide="true"] button').click();
+    await seniorLs.locator('button').click();
+    await page.waitForSelector('#houseGuideImgModal:not(.hidden)');
+    await page.locator('#houseGuideImgModal button[data-hg-close="true"]').click();
+    await page.waitForSelector('#houseGuideImgModal', { state: 'hidden' });
+
+    // Switch to Day 4 and verify New World Senior card + lightbox
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(80);
+    await page.click('#seniorView button:has-text("4일차")');
+    await page.waitForTimeout(150);
+    assert((await page.evaluate(() => window.scrollY)) === 0, 'Senior mode Day 4 switch did not scroll to top');
+    const seniorNw = page.locator('[data-senior-house-guide="true"][data-house-guide-id="newworld"]');
+    assert(await seniorNw.isVisible(), 'Senior Day 4 missing New World houseGuide card');
+    assert((await seniorNw.innerText()).includes('단층'), 'Senior New World houseGuide missing single-story guidance');
+    await seniorNw.locator('button').click();
     await page.waitForSelector('#houseGuideImgModal:not(.hidden)');
     await page.locator('#houseGuideImgModal button[data-hg-close="true"]').click();
     await page.waitForSelector('#houseGuideImgModal', { state: 'hidden' });
