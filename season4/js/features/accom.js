@@ -7,6 +7,7 @@ import { getFamilyData, getState } from '../state/store.js';
 import { getPriceVisibility, getRevealedPrice } from '../state/vault-session.js';
 import { copyText } from './ui-helpers.js';
 import { openDriverCard } from './driver-card.js';
+import { buildHouseGuideSection } from './house-guide.js';
 
 export function renderAccomGuide(container, navigateToSunsetMode) {
   const family = getFamilyData();
@@ -110,7 +111,7 @@ export function renderAccomGuide(container, navigateToSunsetMode) {
             el('div', { className: 'bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-1' }, [
               el('div', { className: 'font-bold text-slate-600', text: '객실 · 체크인/아웃' }),
               el('div', { className: 'font-bold text-slate-900 break-keep', text: g.room || '' }),
-              el('div', { className: 'text-slate-700', text: g.time || '' })
+              el('div', { className: 'text-slate-700', text: g.checkin || g.time || '' })
             ])
           ]),
           g.cancel ? el('div', { className: 'text-xs text-slate-700 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200', text: `📌 취소규정: ${g.cancel}` }) : null,
@@ -130,7 +131,7 @@ export function renderAccomGuide(container, navigateToSunsetMode) {
                 koName: g.name,
                 vietName: g.vietName,
                 vietAddress: g.vietAddress,
-                note: g.time || ''
+                note: g.checkin || g.time || ''
               })
             }),
             isLunasol ? el('button', {
@@ -140,6 +141,7 @@ export function renderAccomGuide(container, navigateToSunsetMode) {
               onClick: () => navigateToSunsetMode && navigateToSunsetMode('hillside')
             }) : null
           ]),
+          g.houseGuide ? buildHouseGuideSection(g.houseGuide, { isSenior: false }) : null,
           isLunasol ? el('div', { className: 'rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 mt-2' }, [
             el('img', {
               src: './assets/hillside_lunasol_map.jpg',

@@ -15,6 +15,7 @@ import { getTripDayIndex, getDualClockInfo } from '../core/trip-time.js';
 import { getFamilyData, getState, getNoticeFeed } from '../state/store.js';
 import { openDriverCard } from './driver-card.js';
 import { openPhrasebookModal } from './phrases.js';
+import { buildSeniorHouseGuideCard, openHouseGuideLightbox } from './house-guide.js';
 import { PUBLIC_EMERGENCY_CONTACTS } from '../data/public-shell.js';
 
 export function renderSeniorView(container, onOpenDetail) {
@@ -103,6 +104,10 @@ export function renderSeniorView(container, onOpenDetail) {
           onClick: () => openDriverCard({ koName: stay.name, vietName: stay.vietName, vietAddress: stay.vietAddress })
         }) : null
       ]),
+      (day >= 2 && day <= 4) ? (() => {
+        const lunasolGuide = (family.accomGuideDetails || []).find(g => g.id === 'lunasol')?.houseGuide;
+        return lunasolGuide ? buildSeniorHouseGuideCard(lunasolGuide) : null;
+      })() : null,
       el('div', { className: 'space-y-3' },
         flatItems.map((it, idx) => el('button', {
           type: 'button',
@@ -126,6 +131,7 @@ export function renderSeniorView(container, onOpenDetail) {
   } else if (st.seniorTab === 'flight') {
     const busan = (family.flights || []).find(f => f.team === 'busan');
     const accoms = family.accomData || [];
+    const lunasolGuide = (family.accomGuideDetails || []).find(g => g.id === 'lunasol')?.houseGuide;
     body = el('div', { className: 'space-y-4' }, [
       busan ? el('div', { className: 'bg-white rounded-3xl p-6 border-2 border-ocean-800 shadow-sm space-y-4' }, [
         el('div', { className: 'inline-block px-3.5 py-1.5 rounded-full bg-ocean-100 text-ocean-950 text-base font-extrabold', text: '✈️ 타시는 비행기 (부산팀)' }),
@@ -151,7 +157,13 @@ export function renderSeniorView(container, onOpenDetail) {
             className: 'w-full py-3 rounded-2xl bg-slate-900 text-white text-base font-extrabold min-h-[50px]',
             text: '🚖 기사님께 주소 보여주기',
             onClick: () => openDriverCard({ koName: a.name, vietName: a.vietName, vietAddress: a.vietAddress })
-          })
+          }),
+          (a.id === 'lunasol' && lunasolGuide?.images?.length) ? el('button', {
+            type: 'button',
+            className: 'w-full py-3 rounded-2xl bg-sunset-700 hover:bg-sunset-800 text-white text-base font-extrabold min-h-[50px]',
+            text: '🔌 에어컨·온수기·수칙 크게 보기',
+            onClick: () => openHouseGuideLightbox(lunasolGuide.images, 0)
+          }) : null
         ]))
       ])
     ]);

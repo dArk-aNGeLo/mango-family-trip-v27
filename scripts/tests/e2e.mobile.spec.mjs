@@ -32,7 +32,32 @@ async function buildCiFixtures() {
     },
     defaultPlan: { '1': ['ara_hotel'], '2': ['ara_hotel', 'com_di_di'], '3': ['ara_hotel'], '4': ['ara_hotel'], '5': ['ara_hotel'], '6': ['ara_hotel'] },
     accomData: [{ id: 'ara', badge: '#1', name: '소나시 아라 호텔', sub: '소나시', platform: '트립온', code: 'ARA-CI', room: '5실', time: '14:00', priceStatus: '결제 완료', priceKey: 'ara', vietName: 'Phu Quoc Ara Hotel', vietAddress: 'Sonasea, Phu Quoc' }],
-    accomGuideDetails: [{ id: 'ara', badge: '#1', name: '뉴월드 588호', sub: '테스트', platform: '트립온', code: 'NW-CI', room: '4BR', time: '14:00', priceStatus: '결제 완료', priceKey: 'newworld', vietName: 'New World Phu Quoc', vietAddress: 'Khem Beach, Phu Quoc' }],
+    accomGuideDetails: [
+      { id: 'ara', badge: '#1', name: '뉴월드 588호', sub: '테스트', platform: '트립온', code: 'NW-CI', room: '4BR', time: '14:00', priceStatus: '결제 완료', priceKey: 'newworld', vietName: 'New World Phu Quoc', vietAddress: 'Khem Beach, Phu Quoc' },
+      {
+        id: 'lunasol', badge: '#2', name: '루나 솔 선셋', sub: '선셋타운', platform: '아고다', code: 'LS-CI', room: '2BR x 2', checkin: '14:00 / 12:00', priceStatus: '예약 확정', priceKey: 'lunasol', vietName: 'Luna Sol', vietAddress: 'Sunset Town, Phu Quoc',
+        houseGuide: {
+          title: '루나 솔 객실 가전 사용법 & 필수 이용수칙',
+          summary: '테스트 안내문',
+          appliances: [
+            { id: 'water_heater', tone: 'warn', badge: '필수', name: '지멘스 22A 온수기 스위치', summary: '빨간불', steps: ['10분 전 켜기'], note: '사용 후 끄기' },
+            { id: 'aircon', tone: 'cool', badge: '냉방', name: '다이킨 에어컨 리모컨', summary: 'Cool 22도', steps: ['전원 켜기'], note: '문 닫기' }
+          ],
+          rules: ['실내 절대 금연'],
+          fireAlarmPenalty: '화재경보 오작동 위약금: 3,000,000 VND',
+          checkoutTime: '12:00 이전 완료',
+          checkoutSteps: ['전자기기 끄기', '수도 잠그기', '문 닫기', '소지품 확인', '카드키 반납'],
+          housekeeping: { cycle: '2일마다 무료', supportHours: '08:00–20:00', cleaningCutoff: '17:00 마감', notice: '하루 전 요청' },
+          linenCare: { avoid: ['선크림'], fees: [{ item: '배스 타월', fee: '200,000 VND' }] },
+          seniorHighlights: ['온수기(지멘스): 샤워 10분 전 켜고 꼭 끄기'],
+          images: [
+            { src: './assets/lunasol_house_guide_ko.jpg', label: '한글 통합 매뉴얼', alt: '한글 매뉴얼' },
+            { src: './assets/lunasol_appliance_en.jpg', label: '영문 ① 가전', alt: '영문 가전' },
+            { src: './assets/lunasol_stay_en.jpg', label: '영문 ② 수칙', alt: '영문 수칙' }
+          ]
+        }
+      }
+    ],
     roomAlloc: [],
     vehicleData: [{ badge: '1', name: '차량1', platform: 'MRT', code: 'V1', detail: '16인승', contact: '카톡', priceStatus: '결제 완료', priceKey: 'busan_pickup', codePending: false }],
     shoppingData: [], medsData: [], contactsData: [],
@@ -488,6 +513,20 @@ async function run() {
     await page.waitForTimeout(200);
     const accomTxt = await page.innerText('#panel-accom');
     assert(accomTxt.includes('588호') || accomTxt.includes('뉴월드'), 'Accom guide missing New World details');
+    assert(accomTxt.includes('온수기') && accomTxt.includes('화재경보'), 'Accom guide missing Luna Sol houseGuide');
+    // Toggle first checkout checklist item and verify progress updates
+    const hgSection = page.locator('[data-house-guide-section="true"]').first();
+    await hgSection.locator('input[data-checkout-step="0"]').click();
+    assert((await hgSection.innerText()).includes('1/5 완료'), 'Checkout checklist did not update to 1/5');
+    // Expand collapsible offline image viewer and verify lightbox opens/switches/closes
+    const hgDetails = page.locator('details[data-house-guide-images="true"]').first();
+    await hgDetails.locator('summary').click();
+    await page.waitForTimeout(250);
+    await hgDetails.locator('button').first().click();
+    await page.waitForSelector('#houseGuideImgModal:not(.hidden)');
+    await page.locator('#houseGuideImgModal button[data-hg-tab-idx="1"]').click();
+    await page.locator('#houseGuideImgModal button[data-hg-close="true"]').click();
+    await page.waitForSelector('#houseGuideImgModal', { state: 'hidden' });
     // Open driver card screenshot
     await page.click('#panel-accom button:has-text("기사님께 주소 보여주기") >> nth=0');
     await page.waitForSelector('#driverCardModal');
@@ -529,12 +568,18 @@ async function run() {
     assert(await page.locator('#mobileBottomNav').isHidden(), 'mobileBottomNav should be hidden in senior mode');
     const seniorTxt = await page.innerText('#seniorView');
     assert(!seniorTxt.includes('010-3587') && !seniorTxt.includes('3,468,200') && !seniorTxt.includes('8,334,022'), 'Senior mode leaked personal phone or budget');
-    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '07_senior_mode.png') });
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForTimeout(80);
     await page.click('#seniorView button:has-text("2일차")');
     await page.waitForTimeout(150);
     assert((await page.evaluate(() => window.scrollY)) === 0, 'Senior mode day switch did not scroll to top');
+    assert(await page.locator('[data-senior-house-guide="true"]').isVisible(), 'Senior Day 2 missing Luna Sol houseGuide card');
+    assert((await page.locator('[data-senior-house-guide="true"]').innerText()).includes('온수기'), 'Senior houseGuide missing water heater guidance');
+    await page.screenshot({ path: path.join(ARTIFACT_SHOT_DIR, '07_senior_mode.png') });
+    await page.locator('[data-senior-house-guide="true"] button').click();
+    await page.waitForSelector('#houseGuideImgModal:not(.hidden)');
+    await page.locator('#houseGuideImgModal button[data-hg-close="true"]').click();
+    await page.waitForSelector('#houseGuideImgModal', { state: 'hidden' });
     await page.locator('#seniorView button[data-senior-item-idx="0"]').click();
     await page.waitForSelector('#cardDetailView:not(.hidden)');
     await page.click('#cardDetailBackBtn');

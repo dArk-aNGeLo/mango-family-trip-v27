@@ -14,6 +14,7 @@ import { openDriverCard } from './driver-card.js';
 import { openPhrasebookModal } from './phrases.js';
 import { openAlarmModal } from './alarms.js';
 import { copyText } from './ui-helpers.js';
+import { buildHouseGuideSection } from './house-guide.js';
 
 function openPlaceMaps(place) {
   if (!place) return;
@@ -313,6 +314,9 @@ export function renderCardDetail(container, detailCtx, callbacks = {}) {
           }) : null
         ])
       ]));
+    }
+    if (guide?.houseGuide) {
+      bodySections.push(buildHouseGuideSection(guide.houseGuide, { isSenior }));
     }
     if (roomAlloc) {
       bodySections.push(el('div', { className: 'rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2' }, [

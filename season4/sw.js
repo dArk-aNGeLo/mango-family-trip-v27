@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mango-s4-v27-r7';
+const CACHE_NAME = 'mango-s4-v27-r8';
 const PRECACHE_ASSETS = [
   "./",
   "./assets/apple-touch-icon.png",
@@ -7,6 +7,9 @@ const PRECACHE_ASSETS = [
   "./assets/hon_thom_map.jpg",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
+  "./assets/lunasol_appliance_en.jpg",
+  "./assets/lunasol_house_guide_ko.jpg",
+  "./assets/lunasol_stay_en.jpg",
   "./assets/map_day1.jpg",
   "./assets/map_day2.jpg",
   "./assets/map_day3.jpg",
@@ -45,6 +48,7 @@ const PRECACHE_ASSETS = [
   "./js/features/family-gate.js",
   "./js/features/home.js",
   "./js/features/honthom-guide.js",
+  "./js/features/house-guide.js",
   "./js/features/nav-header.js",
   "./js/features/notices.js",
   "./js/features/phrases.js",
