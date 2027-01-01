@@ -104,7 +104,11 @@ async function buildCiFixtures() {
         }
       }
     ],
-    roomAlloc: [],
+    roomAlloc: [
+      { title: '① 아라', badge: '1박 · 2/14', items: ['룸 1 (트윈): 어른 2명', '룸 2 (더블): 어른 1 · 아동 1'] },
+      { title: '② 루나솔', badge: '2박 · 2/15~17', items: ['1번 객실 (4명): 킹 + 싱글 2', '2번 객실 (6명): 킹 + 싱글 2'] },
+      { title: '③ 뉴월드', badge: '2박 · 2/17~19', items: ['4개 침실 조: 현장 배정 확인'] }
+    ],
     vehicleData: [{ badge: '1', name: '차량1', platform: 'MRT', code: 'V1', detail: '16인승', contact: '카톡', priceStatus: '결제 완료', priceKey: 'busan_pickup', codePending: false }],
     shoppingData: [], medsData: [], contactsData: [],
     checklistGroups: [{ group: '필수', items: [{ id: 'c1', text: '여권 확인' }] }],
@@ -655,6 +659,13 @@ async function run() {
     await page.click('#cardDetailBackBtn');
     await page.waitForSelector('#cardDetailView', { state: 'hidden' });
     assert(await page.locator('#seniorView:not(.hidden)').isVisible(), 'Did not return to Senior View after closing detail');
+
+    // Verify Senior Mode flight/stay tab renders all 3 roomAlloc cards and both guide buttons
+    await page.click('#seniorView button:has-text("비행기·숙소")');
+    await page.waitForTimeout(150);
+    assert((await page.locator('[data-senior-room-alloc="true"]').count()) === 3, 'Expected 3 roomAlloc cards in Senior Mode flight/stay tab');
+    assert((await page.locator('#seniorView button:has-text("한글 매뉴얼")').count()) >= 1, 'Luna Sol lightbox button missing on Senior flight/stay tab');
+    assert((await page.locator('#seniorView button:has-text("한글 도면")').count()) >= 1, 'New World lightbox button missing on Senior flight/stay tab');
 
     // Confirm SW registered & test Offline reload + Offline real-map auto-fallback
     const swReady = await page.evaluate(async () => {

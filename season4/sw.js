@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mango-s4-v27-r9';
+const CACHE_NAME = 'mango-s4-v27-r10';
 const PRECACHE_ASSETS = [
   "./",
   "./assets/apple-touch-icon.png",

@@ -154,12 +154,19 @@ export function renderAccomGuide(container, navigateToSunsetMode) {
     })
   );
 
-  // 10-person room allocation card
+  // 10-person room allocation card (team roster read dynamically from decrypted family.flights)
+  const flightsRoster = Array.isArray(family.flights) ? family.flights : [];
   const roomCard = el('div', { className: 'bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-3' }, [
     el('div', { className: 'flex flex-wrap items-center justify-between gap-2' }, [
-      el('h3', { className: 'text-base font-extrabold text-slate-900', text: '👨‍👩‍👧‍👦 10인 3세대 권장 방 배정 참고' }),
+      el('h3', { className: 'text-base font-extrabold text-slate-900', text: '👨‍👩‍👧‍👦 10인 3세대 숙소별 방 배정' }),
       el('span', { className: 'text-xs font-semibold text-slate-600', text: '부산팀 6인 + 서울팀 4인' })
     ]),
+    flightsRoster.length ? el('div', { className: 'grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs' },
+      flightsRoster.map(f => el('div', { className: 'rounded-xl bg-ocean-50/70 border border-ocean-200 px-3 py-2 space-y-0.5' }, [
+        el('div', { className: 'font-extrabold text-ocean-900', text: f.badge || '' }),
+        el('div', { className: 'font-semibold text-slate-800 break-keep', text: f.members || '' })
+      ]))
+    ) : null,
     el('div', { className: 'grid grid-cols-1 md:grid-cols-3 gap-3 text-xs' },
       (family.roomAlloc || []).map(r => el('div', { className: 'rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5' }, [
         el('div', { className: 'flex items-center justify-between gap-2' }, [

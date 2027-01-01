@@ -143,6 +143,7 @@ export function renderSeniorView(container, onOpenDetail) {
       busan ? el('div', { className: 'bg-white rounded-3xl p-6 border-2 border-ocean-800 shadow-sm space-y-4' }, [
         el('div', { className: 'inline-block px-3.5 py-1.5 rounded-full bg-ocean-100 text-ocean-950 text-base font-extrabold', text: '✈️ 타시는 비행기 (부산팀)' }),
         el('h2', { className: 'text-2xl font-black text-slate-900', text: '이스타항공 (김해 ↔ 푸꾸옥)' }),
+        busan.members ? el('div', { className: 'text-base font-bold text-slate-700 break-keep', text: busan.members }) : null,
         el('div', { className: 'p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1' }, [
           el('div', { className: 'text-base font-extrabold text-ocean-800', text: busan.outbound.code }),
           el('div', { className: 'text-lg font-black text-slate-900', text: busan.outbound.text })
@@ -155,8 +156,10 @@ export function renderSeniorView(container, onOpenDetail) {
       ]) : null,
       el('div', { className: 'bg-white rounded-3xl p-6 border-2 border-slate-200 shadow-sm space-y-3' }, [
         el('h2', { className: 'text-xl font-black text-slate-900', text: '🏨 묵으실 숙소 (총 5박)' }),
-        ...accoms.map(a => {
+        ...accoms.map((a, idx) => {
           const hg = guideMap.get(a.id);
+          const allocIdx = a.id === 'ara' ? 0 : (a.id === 'lunasol' ? 1 : (a.id === 'newworld' ? 2 : idx));
+          const alloc = family.roomAlloc?.[allocIdx];
           const btnCls = hg?.seniorTone === 'emerald'
             ? 'w-full py-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-extrabold min-h-[50px]'
             : 'w-full py-3 rounded-2xl bg-sunset-700 hover:bg-sunset-800 text-white text-base font-extrabold min-h-[50px]';
@@ -164,6 +167,15 @@ export function renderSeniorView(container, onOpenDetail) {
             el('div', { className: 'text-base font-extrabold text-ocean-800', text: a.badge }),
             el('div', { className: 'text-xl font-black text-slate-900', text: a.name }),
             el('div', { className: 'text-base font-semibold text-slate-800', text: a.room }),
+            (alloc?.items?.length) ? el('div', {
+              className: 'rounded-2xl bg-white border border-slate-300 p-3.5 space-y-1.5',
+              dataset: { seniorRoomAlloc: 'true', accomId: String(a.id || '') }
+            }, [
+              el('div', { className: 'text-sm font-extrabold text-ocean-900', text: '🛏️ 방 배정' }),
+              el('ul', { className: 'space-y-1 text-base font-bold text-slate-900 leading-snug' },
+                alloc.items.map(line => el('li', { className: 'break-keep', text: line }))
+              )
+            ]) : null,
             el('button', {
               type: 'button',
               className: 'w-full py-3 rounded-2xl bg-slate-900 text-white text-base font-extrabold min-h-[50px]',
